@@ -45,6 +45,14 @@ users = Table(
     Column("updated_at", DateTime, nullable=False, default=_now, onupdate=_now),
 )
 
+# One-use Suite handoffs, shared across workers and retained until the ticket expires.
+suite_launch_tickets = Table(
+    "suite_launch_tickets",
+    metadata,
+    Column("ticket_id", String(128), primary_key=True),
+    Column("expires_at", DateTime, nullable=False, index=True),
+)
+
 # 2. Customers
 customers = Table(
     "customers",

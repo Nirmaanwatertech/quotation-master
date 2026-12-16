@@ -91,6 +91,25 @@ def logout() -> None:
 
 
 def route() -> None:
+    # Consume the URL credential once, and remove it before rendering app content.
+    tickets = st.query_params.get_all("suite_ticket")
+    if tickets:
+        del st.query_params["suite_ticket"]
+        from services.authentication import AuthError
+        from services.suite_sign_in import authenticate_suite_ticket
+        try:
+            if len(tickets) != 1:
+                raise AuthError("Invalid sign-in link. Open Quotation Master from Nirmaan again.")
+            suite_user = authenticate_suite_ticket(tickets[0])
+        except AuthError as exc:
+            st.error(str(exc))
+            st.stop()
+        # Discard any previous account's drafts and cached authentication state.
+        logout()
+        st.session_state["user_id"] = suite_user.id
+        st.session_state["page"] = "dashboard"
+        st.session_state["last_activity"] = time.time()
+        st.rerun()
     user = current_user()
 
     # Public unauthenticated routes
