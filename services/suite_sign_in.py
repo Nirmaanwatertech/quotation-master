@@ -7,7 +7,7 @@ import time
 from urllib.parse import urlsplit
 
 import httpx
-from sqlalchemy import insert, delete, select
+from sqlalchemy import insert, delete, select, update
 from sqlalchemy.exc import IntegrityError
 
 from config.settings import get_secret
@@ -48,7 +48,7 @@ def authenticate_suite_ticket(ticket: str) -> User:
             type(expires_at) is not int or not 0 < expires_at - int(time.time()) <= 60):
         raise AuthError("Invalid or expired sign-in link. Open Quotation Master from Nirmaan again.")
     user = users_repo.get_by_login(email)
-    # Existing local restrictions and permissions remain authoritative for existing accounts.
+    # Disabled and locked local accounts remain blocked; verified directory details sync below.
     if user is not None and (user.email.lower() != email.strip().lower() or not user.is_active):
         raise AuthError("Your Quotation Master account is disabled. Contact your administrator.")
     if user is not None and user.locked_until and user.locked_until > now:
@@ -81,6 +81,14 @@ def authenticate_suite_ticket(ticket: str) -> User:
                 user_id = result.inserted_primary_key[0]
             else:
                 user_id = user.id
+                # The central directory owns profile and role changes for Suite users.
+                name, role, code = (identity.get(k) for k in ("name", "role", "employeeCode"))
+                role_map = {"DIRECTOR": "director", "ADMIN": "admin", "EMPLOYEE": "employee"}
+                if isinstance(name, str) and name.strip() and len(name.strip()) <= 255 and isinstance(role, str) and role in role_map:
+                    fields = {"full_name": name.strip(), "role": role_map[role]}
+                    if isinstance(code, str) and code.strip() and len(code.strip()) <= 50:
+                        fields["employee_id"] = code.strip().upper()
+                    conn.execute(update(users).where(users.c.id == user_id).values(**fields))
     except IntegrityError as exc:
         raise AuthError("This sign-in link was already used or your account was just created. Open Quotation Master from Nirmaan again.") from exc
     user = users_repo.get_by_id(user_id)

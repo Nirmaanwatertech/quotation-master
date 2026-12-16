@@ -107,13 +107,14 @@ def test_missing_account_is_created_from_verified_portal_details(sign_in, role, 
     assert len(users.list_all()) == 2
 
 
-def test_existing_permissions_and_password_are_preserved(sign_in):
+def test_existing_profile_follows_directory_and_password_is_preserved(sign_in):
     user_id, identity, _ = sign_in
     users.set_password_hash(user_id, "existing-password-hash")
     identity.update(name="Updated Name", role="ADMIN", employeeCode="DIFFERENT")
     user = suite_sign_in.authenticate_suite_ticket("signed-ticket")
-    assert user.role == "employee"
-    assert user.employee_id == "EMP1"
+    assert user.role == "admin"
+    assert user.full_name == "Updated Name"
+    assert user.employee_id == "DIFFERENT"
     assert user.password_hash == "existing-password-hash"
 
 
