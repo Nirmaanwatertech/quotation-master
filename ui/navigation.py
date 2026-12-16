@@ -9,25 +9,22 @@ from config.settings import company, roles
 from database.repositories import users as users_repo
 from models.user import User
 from services.permissions import has_permission
-from services.quotations import get_quotation_bundle
-from ui.screens import (
-    admin,
-    dashboard,
-    extraction_review,
-    login,
-    new_quotation,
-    password_reset,
-    password_setup,
-    preview_download,
-    quotation_editor,
-    quotation_history,
-    vendor_upload,
-)
+from importlib import import_module
+
+
+def screen(name: str):
+    """Import a screen only when it is rendered, keeping editors and document tools off startup."""
+    def render(*args, **kwargs):
+        return import_module(f"ui.screens.{name}").render(*args, **kwargs)
+    return render
+
 
 
 def _render_misc_preview(user: User) -> None:
     """Load the saved Miscellaneous Quotation bundle and show read-only preview."""
     from ui.editors.miscellaneous import render_miscellaneous_preview
+
+    from services.quotations import get_quotation_bundle
 
     qid = st.session_state.get("misc_preview_quotation_id")
     rev_num = st.session_state.get("misc_preview_revision_number")
@@ -47,18 +44,18 @@ def _render_misc_preview(user: User) -> None:
 # Primary navigation pages visible in the sidebar menu
 # key -> (label, required_permission, render_func)
 SIDEBAR_PAGES = {
-    "dashboard": ("📊 Dashboard", None, dashboard.render),
-    "new_quotation": ("➕ New Quotation", "quotation.create", new_quotation.render),
-    "quotation_history": ("📜 Quotation History", "quotation.history", quotation_history.render),
-    "admin": ("⚙️ Administration", "admin.register", admin.render),
+    "dashboard": ("📊 Dashboard", None, screen("dashboard")),
+    "new_quotation": ("➕ New Quotation", "quotation.create", screen("new_quotation")),
+    "quotation_history": ("📜 Quotation History", "quotation.history", screen("quotation_history")),
+    "admin": ("⚙️ Administration", "admin.register", screen("admin")),
 }
 
 # Subflow pages entered through actions or buttons
 SUB_PAGES = {
-    "vendor_upload": vendor_upload.render,
-    "extraction_review": extraction_review.render,
-    "quotation_editor": quotation_editor.render,
-    "preview_download": preview_download.render,
+    "vendor_upload": screen("vendor_upload"),
+    "extraction_review": screen("extraction_review"),
+    "quotation_editor": screen("quotation_editor"),
+    "preview_download": screen("preview_download"),
     "misc_preview": _render_misc_preview,
 }
 
@@ -116,11 +113,11 @@ def route() -> None:
     if user is None:
         target = st.session_state.get("page")
         if target == "password_setup":
-            password_setup.render()
+            screen("password_setup")()
         elif target == "password_reset":
-            password_reset.render()
+            screen("password_reset")()
         else:
-            login.render()
+            screen("login")()
         return
 
     # User is authenticated
@@ -187,4 +184,4 @@ def route() -> None:
     elif curr_target in visible_sidebar:
         visible_sidebar[curr_target][2](user)
     else:
-        dashboard.render(user)
+        screen("dashboard")(user)
