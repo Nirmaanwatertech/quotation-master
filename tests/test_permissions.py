@@ -16,8 +16,13 @@ def test_employee_permissions():
 
 def test_director_permissions():
     dir_user = User(id=3, employee_id="D1", email="d1@x.com", full_name="D1", role="director", is_active=True)
-    assert has_permission(dir_user, "quotation.create") is False
+    assert has_permission(dir_user, "quotation.create") is True
+    assert has_permission(dir_user, "quotation.view_own") is True
+    assert has_permission(dir_user, "quotation.edit_own") is True
     assert has_permission(dir_user, "quotation.view_all") is True
+    assert has_permission(dir_user, "quotation.edit_all") is True
+    assert has_permission(dir_user, "quotation.revision") is True
+    assert has_permission(dir_user, "quotation.approve") is True
     assert has_permission(dir_user, "admin.register") is True
     assert has_permission(dir_user, "admin.employees") is True
 

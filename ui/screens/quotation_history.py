@@ -43,10 +43,13 @@ def render(user: User) -> None:
     )
 
     if not rows:
-        st.info("No quotations found matching the criteria. Click '+ Create New Quotation' to get started.")
-        if st.button("➕ Create New Quotation", type="primary"):
-            st.session_state["page"] = "new_quotation"
-            st.rerun()
+        if has_permission(user, "quotation.create"):
+            st.info("No quotations found matching the criteria. Click '+ Create New Quotation' to get started.")
+            if st.button("➕ Create New Quotation", type="primary"):
+                st.session_state["page"] = "new_quotation"
+                st.rerun()
+        else:
+            st.info("No quotations found matching the criteria.")
         return
 
     st.markdown(f"**Showing {len(rows)} Quotation(s):**")

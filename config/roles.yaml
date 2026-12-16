@@ -11,9 +11,15 @@ roles:
   director:
     label: Director
     permissions:
+      - quotation.create
+      - quotation.view_own
+      - quotation.edit_own
       - quotation.view_all
+      - quotation.edit_all
       - quotation.download
       - quotation.history
+      - quotation.revision
+      - quotation.approve
       - admin.employees
       - admin.templates
       - admin.seals

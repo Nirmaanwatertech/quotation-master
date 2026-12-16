@@ -146,7 +146,10 @@ def render(user: User) -> None:
         st.markdown("#### Recently Modified Quotations")
         recent_qs = quotations_repo.list_quotations(limit=6, user_id=owner)
         if not recent_qs:
-            st.info("No quotations created yet. Click '+ Create New Quotation' to begin.")
+            if has_permission(user, "quotation.create"):
+                st.info("No quotations created yet. Click '+ Create New Quotation' to begin.")
+            else:
+                st.info("No quotations created yet.")
         else:
             for q in recent_qs:
                 with st.container():
