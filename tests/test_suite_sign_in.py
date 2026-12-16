@@ -88,3 +88,70 @@ def test_insecure_verifier_configuration_is_rejected(sign_in, monkeypatch):
     monkeypatch.setattr(suite_sign_in, "get_secret", lambda *args: "http://untrusted.example.test")
     with pytest.raises(AuthError, match="not configured"):
         suite_sign_in.authenticate_suite_ticket("signed-ticket")
+
+
+@pytest.mark.parametrize("role,expected", [("DIRECTOR", "director"), ("ADMIN", "admin"), ("EMPLOYEE", "employee")])
+def test_missing_account_is_created_from_verified_portal_details(sign_in, role, expected):
+    _, identity, _ = sign_in
+    identity.update(email="new@example.test", name="New Colleague", role=role, employeeCode="EMP2")
+    user = suite_sign_in.authenticate_suite_ticket("signed-ticket")
+    assert user.email == "new@example.test"
+    assert user.full_name == "New Colleague"
+    assert user.employee_id == "EMP2"
+    assert user.role == expected
+    assert user.password_hash is None
+    assert user.is_active
+    assert len(users.list_all()) == 2
+    with pytest.raises(AuthError, match="already used"):
+        suite_sign_in.authenticate_suite_ticket("signed-ticket")
+    assert len(users.list_all()) == 2
+
+
+def test_existing_permissions_and_password_are_preserved(sign_in):
+    user_id, identity, _ = sign_in
+    users.set_password_hash(user_id, "existing-password-hash")
+    identity.update(name="Updated Name", role="ADMIN", employeeCode="DIFFERENT")
+    user = suite_sign_in.authenticate_suite_ticket("signed-ticket")
+    assert user.role == "employee"
+    assert user.employee_id == "EMP1"
+    assert user.password_hash == "existing-password-hash"
+
+
+def test_disabled_account_is_not_reactivated_by_portal_role(sign_in):
+    user_id, identity, _ = sign_in
+    users.set_active(user_id, False)
+    identity.update(name="Employee", role="ADMIN", employeeCode="EMP1")
+    with pytest.raises(AuthError, match="disabled"):
+        suite_sign_in.authenticate_suite_ticket("signed-ticket")
+    assert not users.get_by_id(user_id).is_active
+
+
+def test_employee_code_conflict_does_not_link_or_change_an_existing_account(sign_in):
+    user_id, identity, _ = sign_in
+    identity.update(email="new@example.test", name="New Colleague", role="EMPLOYEE", employeeCode="EMP1")
+    with pytest.raises(AuthError, match="different Quotation Master email"):
+        suite_sign_in.authenticate_suite_ticket("signed-ticket")
+    assert users.get_by_id(user_id).email == "employee@example.test"
+    assert users.get_by_login("new@example.test") is None
+    # The failed creation also rolls back ticket consumption.
+    identity["employeeCode"] = "EMP2"
+    assert suite_sign_in.authenticate_suite_ticket("signed-ticket").email == "new@example.test"
+
+
+def test_account_without_an_employee_code_gets_a_stable_suite_identifier(sign_in):
+    _, identity, _ = sign_in
+    identity.update(email="new@example.test", name="New Colleague", role="EMPLOYEE", employeeCode=None)
+    user = suite_sign_in.authenticate_suite_ticket("signed-ticket")
+    assert user.employee_id.startswith("SUITE-")
+    identity["ticketId"] = "another-ticket"
+    assert suite_sign_in.authenticate_suite_ticket("another-signed-ticket").id == user.id
+
+
+@pytest.mark.parametrize("fields", [{"role": "OWNER"}, {"name": ""}, {"employeeCode": "x" * 51}])
+def test_invalid_new_account_details_cannot_provision_a_user(sign_in, fields):
+    _, identity, _ = sign_in
+    identity.update(email="new@example.test", name="New Colleague", role="EMPLOYEE", employeeCode="EMP2")
+    identity.update(fields)
+    with pytest.raises(AuthError):
+        suite_sign_in.authenticate_suite_ticket("signed-ticket")
+    assert users.get_by_login("new@example.test") is None
