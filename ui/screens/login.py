@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-import streamlit as st
 from html import escape
+import streamlit as st
 
-from config.settings import company
-from services.authentication import AuthError, authenticate
+from config.settings import company, get_secret
 
 
 def render() -> None:
+    """All new browser sessions go through the central employee directory and app permissions."""
     _, mid, _ = st.columns([1, 1.4, 1])
     with mid:
         st.markdown(
@@ -21,34 +21,7 @@ def render() -> None:
             """,
             unsafe_allow_html=True,
         )
-
-        with st.container():
-            with st.form("login_form"):
-                st.markdown("#### Sign In")
-                identifier = st.text_input("Email or Employee ID", placeholder="e.g. admin@nirmaanwatertech.com or ADMIN001")
-                password = st.text_input("Password", type="password", placeholder="Enter your password")
-                submitted = st.form_submit_button("Sign In", type="primary", use_container_width=True)
-
-            if submitted:
-                if not identifier.strip():
-                    st.error("Please enter your email or employee ID.")
-                    return
-                try:
-                    user = authenticate(identifier, password)
-                except AuthError as e:
-                    st.error(str(e))
-                    return
-
-                if user.password_hash is None or user.must_set_password:
-                    st.session_state["setup_identifier"] = identifier
-                    st.session_state["page"] = "password_setup"
-                else:
-                    st.session_state["user_id"] = user.id
-                    st.session_state["page"] = "dashboard"
-                st.rerun()
-
-            c_reset, _ = st.columns([1, 1])
-            with c_reset:
-                if st.button("Forgot password?", type="tertiary"):
-                    st.session_state["page"] = "password_reset"
-                    st.rerun()
+        st.markdown("#### Sign in with Nirmaan")
+        st.write("Use your Nirmaan employee account. A Director must give you Quotation Master access from Staff → Manage apps.")
+        origin = str(get_secret("SUITE_PORTAL_URL", "https://nirmaan-software-eta.vercel.app")).rstrip("/")
+        st.link_button("Open Nirmaan sign-in", f"{origin}/login?next=/api/quotation/launch", type="primary", use_container_width=True)
