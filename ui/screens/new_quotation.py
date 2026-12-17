@@ -18,31 +18,23 @@ def create_new_quotation(*args, **kwargs):
 
 def render(user: User) -> None:
     st.markdown("### Create New Quotation")
-    st.caption("Select quotation format and issuing office city to begin.")
+    st.caption("Choose the issuing office, then start the quotation format you need.")
 
-    # 1. City Selection
-    cities_options = ["Mumbai", "Ahmedabad"]
-    user_default_city = user.city.title() if user.city and user.city.title() in cities_options else "Mumbai"
+    # 1. City Selection: nothing is pre-selected; the user must choose before starting.
     selected_city = st.radio(
         "Select Issuing Office (Determines Word Letterhead Template & Official Seal):",
-        cities_options,
-        index=cities_options.index(user_default_city),
+        ["Mumbai", "Ahmedabad"],
+        index=None,
         horizontal=True,
+        key="new_q_city_choice",
     )
-    city_key = selected_city.lower()
+    city_key = selected_city.lower() if selected_city else None
     manual = st.checkbox("Enter quotation master serial")
     serial = int(st.number_input("Master serial", min_value=1, step=1)) if manual else None
+    if city_key is None:
+        st.warning("Select the issuing office (Mumbai or Ahmedabad) to continue.")
 
     st.write("")
-    st.markdown("#### Quotation Type")
-
-    q_type = st.radio(
-        "Select Quotation Type:",
-        ["Commercial Quotation", "Miscellaneous Quotation", "Plant & Equipment"],
-        index=0,
-        horizontal=True,
-        key="main_quotation_type_radio",
-    )
 
     formats = list_formats()
     cols = st.columns(3)
@@ -65,14 +57,14 @@ def render(user: User) -> None:
             if fmt["requires_vendor_upload"]:
                 c_up, c_skip = st.columns(2)
                 with c_up:
-                    if st.button("Upload Vendor Doc", key=f"btn_fmt_up_{fmt['key']}", type="primary"):
+                    if st.button("Upload Vendor Doc", key=f"btn_fmt_up_{fmt['key']}", type="primary", disabled=city_key is None):
                         st.session_state["new_q_serial"] = serial
                         st.session_state["new_q_city"] = city_key
                         st.session_state["new_q_format"] = fmt["key"]
                         st.session_state["page"] = "vendor_upload"
                         st.rerun()
                 with c_skip:
-                    if st.button("Direct Entry", key=f"btn_fmt_skip_{fmt['key']}"):
+                    if st.button("Direct Entry", key=f"btn_fmt_skip_{fmt['key']}", disabled=city_key is None):
                         handler = get_format_handler(fmt["key"])
                         init_snap = handler.default_snapshot()
                         init_snap["equipment"] = handler.default_equipment()
@@ -89,7 +81,7 @@ def render(user: User) -> None:
                         st.session_state["page"] = "quotation_editor"
                         st.rerun()
             else:
-                if st.button(f"Start {fmt['label'].split('(')[0].strip()}", key=f"btn_fmt_start_{fmt['key']}", type="primary", use_container_width=True):
+                if st.button(f"Start {fmt['label'].split('(')[0].strip()}", key=f"btn_fmt_start_{fmt['key']}", type="primary", use_container_width=True, disabled=city_key is None):
                     handler = get_format_handler(fmt["key"])
                     init_snap = handler.default_snapshot()
                     init_items = handler.default_items() if hasattr(handler, "default_items") else []

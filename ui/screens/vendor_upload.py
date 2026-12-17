@@ -9,7 +9,13 @@ from services.quotations import create_new_quotation
 
 
 def render(user: User) -> None:
-    city = st.session_state.get("new_q_city", "mumbai")
+    city = st.session_state.get("new_q_city")
+    if city not in {"mumbai", "ahmedabad"}:
+        st.warning("Select the issuing office (Mumbai or Ahmedabad) first.")
+        if st.button("Back to Create New Quotation"):
+            st.session_state["page"] = "new_quotation"
+            st.rerun()
+        st.stop()
     q_format = st.session_state.get("new_q_format", "plant_equipment")
 
     from ui.components.pe_steps import render_steps
