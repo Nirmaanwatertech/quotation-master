@@ -110,11 +110,12 @@ def test_missing_account_is_created_from_verified_portal_details(sign_in, role, 
 def test_existing_profile_follows_directory_and_password_is_preserved(sign_in):
     user_id, identity, _ = sign_in
     users.set_password_hash(user_id, "existing-password-hash")
-    identity.update(name="Updated Name", role="ADMIN", employeeCode="DIFFERENT")
+    identity.update(name="Updated Name", role="ADMIN", employeeCode="EMP9")
     user = suite_sign_in.authenticate_suite_ticket("signed-ticket")
+    assert user.id == user_id
     assert user.role == "admin"
     assert user.full_name == "Updated Name"
-    assert user.employee_id == "DIFFERENT"
+    assert user.employee_id == "EMP9"
     assert user.password_hash == "existing-password-hash"
 
 
@@ -127,16 +128,40 @@ def test_disabled_account_is_not_reactivated_by_portal_role(sign_in):
     assert not users.get_by_id(user_id).is_active
 
 
-def test_employee_code_conflict_does_not_link_or_change_an_existing_account(sign_in):
+def test_roster_id_held_by_someone_else_is_released_without_linking_accounts(sign_in):
     user_id, identity, _ = sign_in
     identity.update(email="new@example.test", name="New Colleague", role="EMPLOYEE", employeeCode="EMP1")
-    with pytest.raises(AuthError, match="different Quotation Master email"):
-        suite_sign_in.authenticate_suite_ticket("signed-ticket")
-    assert users.get_by_id(user_id).email == "employee@example.test"
-    assert users.get_by_login("new@example.test") is None
-    # The failed creation also rolls back ticket consumption.
-    identity["employeeCode"] = "EMP2"
-    assert suite_sign_in.authenticate_suite_ticket("signed-ticket").email == "new@example.test"
+    user = suite_sign_in.authenticate_suite_ticket("signed-ticket")
+    assert user.id != user_id and user.employee_id == "EMP1" and user.email == "new@example.test"
+    old = users.get_by_id(user_id)
+    assert old.email == "employee@example.test"
+    assert old.employee_id == f"EMP1-OLD{user_id}"
+    # The earlier holder gets their own roster ID back on their next sign-in from Nirmaan
+    identity.update(email="employee@example.test", name="Employee", employeeCode="EMP2", ticketId="second-ticket")
+    assert suite_sign_in.authenticate_suite_ticket("t2").employee_id == "EMP2"
+
+
+def test_admin_stored_under_an_older_email_and_id_is_linked_by_name(sign_in):
+    _, identity, _ = sign_in
+    admin_id = users.create(employee_id="EMP3", email="payal.old@example.test", full_name="Payal Kadam", role="admin")
+    users.create(employee_id="EMP4", email="other@example.test", full_name="Ritesh Dantani", role="employee")
+    identity.update(email="info@example.test", name="Payal  Kadam", role="ADMIN", employeeCode="EMP4")
+    user = suite_sign_in.authenticate_suite_ticket("signed-ticket")
+    assert user.id == admin_id
+    assert user.role == "admin"
+    assert user.email == "info@example.test"
+    assert user.employee_id == "EMP4"
+    assert users.get_by_login("other@example.test").employee_id.startswith("EMP4-OLD")
+
+
+def test_two_accounts_with_the_same_name_are_never_linked(sign_in):
+    _, identity, _ = sign_in
+    first = users.create(employee_id="EMP3", email="a@example.test", full_name="Same Name", role="admin")
+    users.create(employee_id="EMP4", email="b@example.test", full_name="Same Name", role="employee")
+    identity.update(email="c@example.test", name="Same Name", role="EMPLOYEE", employeeCode="EMP7")
+    user = suite_sign_in.authenticate_suite_ticket("signed-ticket")
+    assert user.email == "c@example.test" and user.role == "employee"
+    assert users.get_by_id(first).email == "a@example.test"
 
 
 def test_account_without_an_employee_code_gets_a_stable_suite_identifier(sign_in):
