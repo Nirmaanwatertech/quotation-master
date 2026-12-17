@@ -365,8 +365,8 @@ def render(actor=None, bundle=None):
     with display:
         st.subheader('Live Quotation Preview')
         if 'manual_pdf' in st.session_state:
-            encoded = base64.b64encode(st.session_state.manual_pdf).decode()
-            components.html(f'<iframe src="data:application/pdf;base64,{encoded}" width="100%" height="1050"></iframe>', height=1060)
+            from ui.components.pdf_pages import show_pdf_pages
+            show_pdf_pages(st.session_state.manual_pdf)
         else:
             from documents.template_resolver import resolve_city_template
             assets = resolve_city_template(bundle['quotation'].city) if bundle else {}
@@ -376,8 +376,8 @@ def render(actor=None, bundle=None):
                 validate(data)
                 pdf_bytes, error = live_pdf_preview(data, assets.get('template_path'), assets.get('seal_path'))
                 if pdf_bytes:
-                    encoded = base64.b64encode(pdf_bytes).decode()
-                    components.html(f'<iframe src="data:application/pdf;base64,{encoded}" width="100%" height="1050"></iframe>',height=1060)
+                    from ui.components.pdf_pages import show_pdf_pages
+                    show_pdf_pages(pdf_bytes)
                 else:
                     st.caption('Content preview. Actual document preview is unavailable: '+error)
                     preview(data,template_path=assets.get('template_path'),seal_path=assets.get('seal_path'))
