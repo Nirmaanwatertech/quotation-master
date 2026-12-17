@@ -39,20 +39,6 @@ def render(user: User) -> None:
 
     st.write("")
 
-    if has_permission(user, "quotation.create"):
-        st.markdown("#### Quotation Modules")
-        module_cards = st.columns(3)
-        for card, label, choice in zip(module_cards,
-                ["Commercial Quotation", "Miscellaneous Quotation", "Plant & Equipment Quotation"],
-                ["Commercial Quotation", "Miscellaneous Quotation", "Plant & Equipment"]):
-            with card:
-                with st.container(border=True):
-                    st.markdown("**" + label + "**")
-                    if st.button("Create", key="dashboard_module_" + choice, use_container_width=True):
-                        st.session_state["main_quotation_type_radio"] = choice
-                        st.session_state["page"] = "new_quotation"
-                        st.rerun()
-
     # KPI Metrics
     draft_count = quotations_repo.count_quotations(user_id=owner, status="Draft")
     gen_count = quotations_repo.count_quotations(user_id=owner, status="Generated")
