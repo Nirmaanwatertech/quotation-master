@@ -219,3 +219,23 @@ def test_site_and_attention_independent(site,attention):
     assert ('Kind Attn’.: Example Contact' in text)==attention
     assert not ('Site: ' in text and not site)
     assert not ('Kind Attn’.:' in text and not attention)
+
+
+def test_custom_column_can_be_placed_between_description_and_amount():
+    payload = data()
+    payload['columns'] = [{'id': 'quantity', 'name': 'Quantity'}]
+    payload['rows'][0]['custom'] = {'quantity': '2 Nos'}
+    payload['column_order'] = ['sr', 'description', 'quantity', 'amount']
+    table = Document(BytesIO(generate(payload))).tables[1]
+    assert [cell.text for cell in table.rows[0].cells] == ['Sr. No.', 'Description', 'Quantity', 'Amount']
+    assert table.cell(1, 1).text == 'Manually edited description'
+    assert table.cell(1, 2).text == '2 Nos.'  # house style adds the full stop
+    assert table.cell(1, 3).text == '₹ 1,80,000/-\n(Rupees One Lakh Eighty Thousand Only)'
+    assert all(run.bold for run in table.cell(1, 3).paragraphs[0].runs)
+
+
+def test_column_order_keeps_sr_first_and_tolerates_stale_entries():
+    from documents.manual_commercial import column_order
+    columns = [{'id': 'a', 'name': 'A'}, {'id': 'b', 'name': 'B'}]
+    assert column_order({'columns': columns}) == ['sr', 'description', 'amount', 'a', 'b']
+    assert column_order({'columns': columns, 'column_order': ['amount', 'sr', 'gone', 'b']}) == ['sr', 'amount', 'b', 'description', 'a']

@@ -12,7 +12,7 @@ from zipfile import ZipFile
 import xml.etree.ElementTree as ET
 import streamlit as st
 import streamlit.components.v1 as components
-from documents.manual_commercial import TERM_DEFAULTS, MASTER, generate, suggested_number, validate, amount_display
+from documents.manual_commercial import TERM_DEFAULTS, MASTER, generate, suggested_number, validate, amount_display, column_order
 
 
 def new_row():
@@ -60,7 +60,9 @@ def preview(data, *, template_path=None, seal_path=None):
     esc = lambda value: escape(str(value)).replace('\n', '<br>')
     site_html = '<br>Site: '+esc(data['site']) if data.get('include_site',True) else ''
     attention_html = '<p><b>Kind Attn’.: '+esc(data['attention'])+'</b></p>' if data.get('include_attention',True) else ''
-    headers = ['Sr. No.', 'Description', 'Amount'] + [c['name'] for c in data['columns']]
+    order = column_order(data)
+    names = {'sr': 'Sr. No.', 'description': 'Description', 'amount': 'Amount'} | {c['id']: c['name'] for c in data['columns']}
+    headers = [names[key] for key in order]
     prices = ''
     for i,row in enumerate(data['rows'],1):
         if data.get('format_version',2)<3:
@@ -71,8 +73,9 @@ def preview(data, *, template_path=None, seal_path=None):
                 amount_html = '<b>'+esc(numeric)+'</b><br><span style="font-size:11pt">'+esc(words)+'</span>'
             except ValueError:
                 amount_html = ''
-        prices += '<tr><td style="text-align:center">'+str(i)+'</td><td>'+esc(row['description'])+'</td><td style="text-align:center">'+amount_html+'</td>'
-        prices += ''.join('<td>'+esc(row['custom'].get(column['id'],''))+'</td>' for column in data['columns'])+'</tr>'
+        cells = {'sr': '<td style="text-align:center">'+str(i)+'</td>', 'description': '<td>'+esc(row['description'])+'</td>',
+                 'amount': '<td style="text-align:center">'+amount_html+'</td>'}
+        prices += '<tr>'+''.join(cells.get(key) or '<td>'+esc(row['custom'].get(key,''))+'</td>' for key in order)+'</tr>'
     terms = ''.join(f"<tr><td><b>{esc(term['title'])}</b></td><td>{esc(term['text'])}</td></tr>" for term in data['terms'])
     components.html(f'''<style>body{{font:12pt 'Times New Roman';line-height:1;background:#eee;margin:0}}article{{background:white;padding:0;margin:8px}}.content{{padding:0 12.1%}}table{{border-collapse:collapse;width:100%;margin:16px 0}}td,th{{border:1px solid black;padding:3.5pt 6pt;vertical-align:middle;height:0.77cm;box-sizing:border-box}}th{{text-align:center;background:#bfbfbf}}p{{margin:12px 0}}h3{{font-size:14pt;text-align:center;color:#215e99;text-decoration:underline}}h2{{font-size:16pt;color:#215e99;text-decoration:underline}}.ref{{display:flex;justify-content:space-between}}</style>
     <article><img src="{header}" style="width:100%;margin-bottom:24px"><div class="content"><div class="ref"><b>{esc(data['number'])}</b><b>Date: {data['date'].strftime('%d/%m/%Y')}</b></div>
@@ -109,6 +112,7 @@ def initialize(bundle):
             payload['rows'][0]['amount'] = str(snapshot['quoted_amount'])
     st.session_state['manual_rows'] = payload['rows']
     st.session_state['manual_columns'] = payload.get('columns', [])
+    st.session_state['manual_column_order'] = payload.get('column_order', [])
     st.session_state['manual_custom_terms'] = []
     st.session_state['manual_number'] = payload['number']
     st.session_state['manual_signatory_name'] = payload.get('signatory_name', snapshot.get('signatory', {}).get('name') or '')
@@ -164,6 +168,7 @@ def render(actor=None, bundle=None):
     if 'manual_rows' not in st.session_state:
         st.session_state.manual_rows = [new_row()]
         st.session_state.manual_columns = []
+        st.session_state.manual_column_order = []
         st.session_state.manual_custom_terms = []
     form, display = st.columns([1, 1.15], gap='large')
     with form:
@@ -203,6 +208,26 @@ def render(actor=None, bundle=None):
             if st.button('Remove Column', key='remove_column_'+column['id']):
                 st.session_state.manual_columns.remove(column)
                 columns_changed = True
+        current_order = column_order({'columns': st.session_state.manual_columns,
+                                      'column_order': st.session_state.get('manual_column_order', [])})
+        if st.session_state.manual_columns:
+            st.markdown('**Arrange columns** (left to right in the quotation table)')
+            names = {'sr': 'Sr. No.', 'description': 'Description', 'amount': 'Amount'} | {
+                c['id']: (c['name'].strip() or 'New column') for c in st.session_state.manual_columns}
+            for position, key in enumerate(current_order):
+                label, up, down = st.columns([4, 1, 1])
+                label.markdown(f'{position + 1}. {escape(names[key])}')
+                if key == 'sr':
+                    continue  # Sr. No. always stays first
+                if up.button('↑', key='column_up_'+key, disabled=position <= 1, help='Move left'):
+                    current_order[position - 1], current_order[position] = current_order[position], current_order[position - 1]
+                    st.session_state.manual_column_order = current_order
+                    st.rerun()
+                if down.button('↓', key='column_down_'+key, disabled=position == len(current_order) - 1, help='Move right'):
+                    current_order[position + 1], current_order[position] = current_order[position], current_order[position + 1]
+                    st.session_state.manual_column_order = current_order
+                    st.rerun()
+        st.session_state.manual_column_order = current_order
         rows = st.session_state.manual_rows
         for i, row in enumerate(rows, 1):
             st.markdown(f'**Sr. No. {i}**')
@@ -255,7 +280,8 @@ def render(actor=None, bundle=None):
         signatory_name = st.text_input('Signatory Name', key='manual_signatory_name')
         signatory_email = st.text_input('Signatory Email', key='manual_signatory_email')
         data = dict(signatory_name=signatory_name, signatory_email=signatory_email, format_version=3, number=number, date=quotation_date, client=client, address=address, site=site,
-                    attention=attention, include_site=include_site, include_attention=include_attention, plant=plant, rows=rows, columns=st.session_state.manual_columns, terms=terms)
+                    attention=attention, include_site=include_site, include_attention=include_attention, plant=plant, rows=rows, columns=st.session_state.manual_columns,
+                    column_order=list(st.session_state.manual_column_order), terms=terms)
         digest = sha256(repr(data).encode()).hexdigest()
         if st.session_state.get('manual_output_digest') != digest:
             for key in ['manual_docx', 'manual_pdf']:
