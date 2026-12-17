@@ -47,6 +47,11 @@ print('Plant, miscellaneous, row deletion, imported GST, preview/export, sidebar
 app.radio(key='sidebar_navigation').set_value('new_quotation').run()
 assert not app.exception, app.exception
 app.session_state['edit_revision_number'] = 99
+# No office is pre-selected: starting stays disabled until one is chosen
+assert app.radio(key='new_q_city_choice').value is None
+assert app.button(key='btn_fmt_start_commercial').disabled
+app.radio(key='new_q_city_choice').set_value('Mumbai').run()
+assert not app.button(key='btn_fmt_start_commercial').disabled
 app.button(key='btn_fmt_start_commercial').click().run()
 assert not app.exception, app.exception
 assert app.session_state['page'] == 'quotation_editor'
