@@ -109,7 +109,30 @@ def text(paragraph, value, *, bold=False, size=12, alignment=WD_ALIGN_PARAGRAPH.
         run.font.color.rgb = RGBColor.from_string('215E99')
 
 
-def fill_table(table, headers, rows, fractions, bold_first=False, *, width=None, numeric_amounts=False):
+BASE_COLUMNS = ('sr', 'description', 'amount')
+
+
+def column_order(data):
+    """The price table's column keys, left to right: 'sr', 'description', 'amount' and custom column ids.
+
+    Uses the saved arrangement; anything missing from it keeps the default place, and Sr. No. stays first.
+    """
+    custom = [column['id'] for column in data.get('columns', [])]
+    known = set(BASE_COLUMNS) | set(custom)
+    order = [key for key in data.get('column_order') or [] if key in known]
+    for key in list(BASE_COLUMNS) + custom:
+        if key not in order:
+            order.append(key)
+    order.remove('sr')
+    return ['sr'] + list(dict.fromkeys(order))
+
+
+def column_roles(data):
+    custom = {column['id'] for column in data.get('columns', [])}
+    return [key if key in BASE_COLUMNS else 'custom' for key in column_order(data) if key in BASE_COLUMNS or key in custom]
+
+
+def fill_table(table, headers, rows, fractions, bold_first=False, *, width=None, numeric_amounts=False, roles=None):
     apply_table_grid(table)
     borders = table._tbl.tblPr.find(qn('w:tblBorders'))
     if borders is None:
@@ -158,12 +181,15 @@ def fill_table(table, headers, rows, fractions, bold_first=False, *, width=None,
             for paragraph in list(cell.paragraphs)[1:]:
                 cell._tc.remove(paragraph._p)
             numeric = str(value).strip().replace('.', '', 1).isdigit()
-            alignment = WD_ALIGN_PARAGRAPH.CENTER if index==0 or (not bold_first and (cell_index in {0,2} or (cell_index>=3 and numeric))) else WD_ALIGN_PARAGRAPH.LEFT
+            known_roles = roles or (() if bold_first else BASE_COLUMNS)
+            role = known_roles[cell_index] if cell_index < len(known_roles) else 'custom'
+            is_amount = not bold_first and role == 'amount'
+            alignment = WD_ALIGN_PARAGRAPH.CENTER if index==0 or (not bold_first and (role in {'sr','amount'} or (role=='custom' and numeric))) else WD_ALIGN_PARAGRAPH.LEFT
             paragraph = cell.paragraphs[0]
-            text(paragraph, str(value), bold=index==0 or (bold_first and cell_index==0) or (not bold_first and cell_index==2), alignment=alignment)
+            text(paragraph, str(value), bold=index==0 or (bold_first and cell_index==0) or is_amount, alignment=alignment)
             paragraph.paragraph_format.space_before = Pt(0)
             paragraph.paragraph_format.space_after = Pt(0)
-            if numeric_amounts and index>0 and cell_index==2:
+            if numeric_amounts and index>0 and is_amount:
                 formatted, words = amount_display(value)
                 text(paragraph, formatted, bold=True, alignment=WD_ALIGN_PARAGRAPH.CENTER)
                 word_paragraph = cell.add_paragraph()
@@ -212,9 +238,11 @@ def verify_layout(doc, data):
                     check(cell.paragraphs[0].alignment==WD_ALIGN_PARAGRAPH.CENTER and all(run.bold for run in cell.paragraphs[0].runs),'table header')
     for row in terms.rows[1:]:
         check(all(cell.paragraphs[0].alignment==WD_ALIGN_PARAGRAPH.LEFT for cell in row.cells),'commercial terms alignment')
+    roles = column_roles(data)
+    description_at, amount_at = roles.index('description'), roles.index('amount')
     for index,row in enumerate(price.rows[1:]):
-        check(row.cells[1].paragraphs[0].alignment==WD_ALIGN_PARAGRAPH.LEFT,'description alignment')
-        cell=row.cells[2]
+        check(row.cells[description_at].paragraphs[0].alignment==WD_ALIGN_PARAGRAPH.LEFT,'description alignment')
+        cell=row.cells[amount_at]
         check(all(p.alignment==WD_ALIGN_PARAGRAPH.CENTER for p in cell.paragraphs),'amount alignment')
         check(all(run.bold for run in cell.paragraphs[0].runs),'bold amount')
         if data.get('format_version',3)>=3:
@@ -404,12 +432,15 @@ def generate(data, *, template_path=None, seal_path=None):
         cell._tc.insert(0, deepcopy(header_properties))
     for column in price.columns:
         column.width = int(original_width / len(price.columns))
-    headers = ['Sr. No.', 'Description', 'Amount'] + [column['name'] for column in columns]
-    values = [[index, row['description'], row['amount']] +
-              [row.get('custom', {}).get(column['id'], '') for column in columns]
-              for index, row in enumerate(data['rows'], 1)]
-    fractions = [.1589, .5233, .3178] if not columns else [.08, .42, .2] + [.3 / len(columns)] * len(columns)
-    fill_table(price, headers, values, fractions, width=available, numeric_amounts=data.get("format_version",3)>=3)
+    order = column_order(data)
+    roles = column_roles(data)
+    names = {'sr': 'Sr. No.', 'description': 'Description', 'amount': 'Amount'} | {c['id']: c['name'] for c in columns}
+    headers = [names[key] for key in order]
+    cell = lambda index, row, key: index if key == 'sr' else row[key] if key in BASE_COLUMNS else row.get('custom', {}).get(key, '')
+    values = [[cell(index, row, key) for key in order] for index, row in enumerate(data['rows'], 1)]
+    share = {'sr': .1589, 'description': .5233, 'amount': .3178} if not columns else {'sr': .08, 'description': .42, 'amount': .2}
+    fractions = [share.get(role, .3 / max(len(columns), 1)) for role in roles]
+    fill_table(price, headers, values, fractions, width=available, numeric_amounts=data.get("format_version",3)>=3, roles=roles)
     fill_table(term_table, ['Terms', 'Details'],
                [[term['title'],term['text']] for term in data.get('terms', [])], [.32,.68], True, width=available)
     for paragraph in paragraphs[19:23]:
