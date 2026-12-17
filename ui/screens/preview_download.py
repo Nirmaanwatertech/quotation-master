@@ -136,9 +136,8 @@ def render(user: User) -> None:
 
     # Render Document Preview
     if "active_pdf_bytes" in st.session_state:
-        import base64
-        encoded = base64.b64encode(st.session_state["active_pdf_bytes"]).decode()
-        st.markdown(f'<iframe src="data:application/pdf;base64,{encoded}" width="100%" height="900"></iframe>', unsafe_allow_html=True)
+        from ui.components.pdf_pages import show_pdf_pages
+        show_pdf_pages(st.session_state["active_pdf_bytes"])
     else:
         st.caption("Content preview only. Generate PDF to preview the converted DOCX layout.")
         render_document_preview(context)
