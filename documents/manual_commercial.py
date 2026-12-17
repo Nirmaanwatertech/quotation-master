@@ -110,6 +110,7 @@ def text(paragraph, value, *, bold=False, size=12, alignment=WD_ALIGN_PARAGRAPH.
 
 
 BASE_COLUMNS = ('sr', 'description', 'amount')
+HEADER_FILL = 'BFBFBF'
 
 
 def column_order(data):
@@ -177,6 +178,14 @@ def fill_table(table, headers, rows, fractions, bold_first=False, *, width=None,
                     border.set(qn('w:'+attribute),setting)
                 cell_borders.append(border)
             properties.append(cell_borders)
+            for inherited in list(properties.findall(qn('w:shd'))):
+                properties.remove(inherited)
+            if index == 0:
+                # Header row: the same grey as the on-screen preview
+                shading = OxmlElement('w:shd')
+                for attribute, setting in [('val', 'clear'), ('color', 'auto'), ('fill', HEADER_FILL)]:
+                    shading.set(qn('w:'+attribute), setting)
+                properties.append(shading)
             set_cell_margins(cell, top=70, bottom=70, left=120, right=120)
             for paragraph in list(cell.paragraphs)[1:]:
                 cell._tc.remove(paragraph._p)
