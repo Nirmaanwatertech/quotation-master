@@ -10,7 +10,7 @@ _CSS = """
   }
 
   .block-container { 
-      padding-top: 1.5rem; 
+      padding-top: 4rem; /* clear Streamlit's top bar so the Back button and banners are not hidden */ 
       padding-bottom: 3rem;
       max-width: 1350px; 
   }
