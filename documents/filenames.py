@@ -14,6 +14,22 @@ def sanitize_filename_part(text: str) -> str:
     return cleaned.strip("._")
 
 
+_UNSAFE = re.compile(r'[/\\:*?"<>|\x00-\x1f]')
+
+
+def _clean(text: str) -> str:
+    return re.sub(r"\s+", " ", _UNSAFE.sub("-", str(text or ""))).strip(" .-")
+
+
+def _file_date(value: str) -> str:
+    """dd/mm/yyyy (or yyyy-mm-dd) as dd-mm-yyyy."""
+    value = str(value or "").strip()
+    iso = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", value[:10])
+    if iso:
+        return f"{iso[3]}-{iso[2]}-{iso[1]}"
+    return value.replace("/", "-").replace(".", "-")
+
+
 def generate_quotation_filename(
     quotation_number: str,
     customer_name: str,
@@ -21,15 +37,22 @@ def generate_quotation_filename(
     extension: str = "docx",
     *, subject: str = "", quotation_date: str = "", customer_count: int = 1,
 ) -> str:
-    """Generates standardized filenames, e.g.
+    """The company naming: Quotation (<serial>) <Subject> - <Client> (<dd-mm-yyyy>), e.g.
 
-    Nirmaan_Quotation_NWT_MUM_2026-27_0001_ABC_Pvt_Ltd_R0.docx
+    Quotation (230) RO Spare - Apollo Hospital (15-12-2026).docx
+    A revision adds " R<n>" so it never replaces the earlier revision's file. customer_count is accepted
+    for older callers and no longer used.
     """
-    clean_q = sanitize_filename_part(quotation_number)
-    clean_c = sanitize_filename_part(customer_name or "Client")[:30]
-    ext = extension.lstrip(".")
-    if subject and quotation_date:
-        serial = quotation_number.rsplit("/", 1)[-1].zfill(3)
-        safe = lambda text: re.sub(r'[/\\:*?"<>|]', "_", text).strip()
-        return f"{customer_count}. Quotation ({serial}) - {safe(subject)} - {safe(customer_name)} ({quotation_date.replace('/', '-')}) - R{revision_number}.{ext}"
-    return f"Nirmaan_Quotation_{clean_q}_{clean_c}_R{revision_number}.{ext}"
+    serial = _clean(re.split(r"[/\\]", str(quotation_number or "").strip())[-1]) or "Draft"
+    subject = re.sub(r"^\s*quotation\s+for\s+", "", str(subject or ""), flags=re.I)
+    subject, client, when = _clean(subject)[:80], _clean(customer_name)[:80], _clean(_file_date(quotation_date))
+    name = f"Quotation ({serial})"
+    if subject:
+        name += f" {subject}"
+    if client:
+        name += f" - {client}" if subject else f" {client}"
+    if when:
+        name += f" ({when})"
+    if int(revision_number or 0) > 0:
+        name += f" R{int(revision_number)}"
+    return f"{name}.{extension.lstrip('.')}"

@@ -3,6 +3,8 @@
 import tempfile
 from pathlib import Path
 import streamlit as st
+
+from documents.filenames import generate_quotation_filename
 from documents.builder import generate_docx_bytes
 from documents.pdf_export import convert_docx_to_pdf_libreoffice
 from documents.pe_export import export_quotation_docx, export_quotation_pdf
@@ -63,7 +65,8 @@ def render(user, bundle, context):
             st.download_button(
                 "Download Draft DOCX",
                 generate_docx_bytes(context),
-                file_name=f"Draft_{q.quotation_number.replace('/', '_')}_R{rev.revision_number}.docx",
+                file_name=generate_quotation_filename(context.quotation_number, context.customer.get("company_name", ""),
+                    rev.revision_number, "docx", subject=context.subject, quotation_date=context.quotation_date),
                 mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 key="pe_saved_draft_docx",
                 on_click="ignore",
