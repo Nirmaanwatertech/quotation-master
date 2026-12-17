@@ -239,3 +239,14 @@ def test_column_order_keeps_sr_first_and_tolerates_stale_entries():
     columns = [{'id': 'a', 'name': 'A'}, {'id': 'b', 'name': 'B'}]
     assert column_order({'columns': columns}) == ['sr', 'description', 'amount', 'a', 'b']
     assert column_order({'columns': columns, 'column_order': ['amount', 'sr', 'gone', 'b']}) == ['sr', 'amount', 'b', 'description', 'a']
+
+
+def test_table_headers_have_grey_background_and_rows_do_not():
+    from docx.oxml.ns import qn
+    payload = data()
+    payload['columns'] = [{'id': 'quantity', 'name': 'Quantity'}]
+    document = Document(BytesIO(generate(payload)))
+    fill = lambda cell: (cell._tc.tcPr.find(qn('w:shd')).get(qn('w:fill')) if cell._tc.tcPr.find(qn('w:shd')) is not None else None)
+    for table in document.tables[1:3]:
+        assert [fill(cell) for cell in table.rows[0].cells] == ['BFBFBF'] * len(table.columns)
+        assert all(fill(cell) in (None, 'auto', 'FFFFFF') for row in table.rows[1:] for cell in row.cells)
