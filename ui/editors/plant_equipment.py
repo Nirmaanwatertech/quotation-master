@@ -672,7 +672,7 @@ def render_plant_equipment_editor(actor: User, bundle: dict[str, Any]) -> None:
                     st.download_button(
                         "📥 Download Draft DOCX",
                         draft_docx,
-                        file_name=f"Draft_{q.quotation_number.replace('/', '_')}.docx",
+                        file_name=_pe_file_name(preview_context, "docx"),
                         mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                         key="pe_dl_prev_docx",
                         on_click="ignore",
@@ -685,7 +685,7 @@ def render_plant_equipment_editor(actor: User, bundle: dict[str, Any]) -> None:
                 st.download_button(
                     "📥 Download Preview PDF",
                     pdf_bytes,
-                    file_name=f"Preview_{q.quotation_number.replace('/', '_')}.pdf",
+                    file_name=_pe_file_name(preview_context, "pdf"),
                     mime="application/pdf",
                     key="pe_dl_prev_pdf",
                 )
@@ -769,7 +769,7 @@ def render_plant_equipment_editor(actor: User, bundle: dict[str, Any]) -> None:
         if draft_docx is not None:
             st.download_button(
                 "📥 Download Draft DOCX", draft_docx,
-                file_name=f"Draft_{q.quotation_number.replace('/', '_')}.docx",
+                file_name=_pe_file_name(preview_context, "docx"),
                 mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 key="pe_download_draft_docx", on_click="ignore", use_container_width=True,
             )
@@ -801,3 +801,10 @@ def render_plant_equipment_editor(actor: User, bundle: dict[str, Any]) -> None:
         if st.button("Back to History", use_container_width=True, key="pe_btn_back_history"):
             st.session_state["page"] = "quotation_history"
             st.rerun()
+
+
+def _pe_file_name(context, extension: str) -> str:
+    from documents.filenames import generate_quotation_filename
+    return generate_quotation_filename(context.quotation_number, context.customer.get("company_name", ""),
+                                       context.revision_number, extension,
+                                       subject=context.subject, quotation_date=context.quotation_date)

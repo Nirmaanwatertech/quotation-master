@@ -29,7 +29,8 @@ def export_selected(actor,quotation_id,revision_number=None,kind='docx'):
             if not pdf:raise ValueError('PDF conversion is unavailable. DOCX download remains available.')
             raw=Path(pdf).read_bytes()
     elif kind!='docx':raise ValueError('Unsupported export format.')
-    name=sanitize_filename(reference(snapshot).replace('/','_'))+'_'+sanitize_filename(snapshot['customer']['company_name'])+'.'+kind
+    from documents.filenames import generate_quotation_filename
+    name=generate_quotation_filename(reference(snapshot),snapshot['customer']['company_name'],rev.revision_number,kind,subject=ctx.subject,quotation_date=ctx.quotation_date)
     checksum=hashlib.sha256(raw).hexdigest()
     # Versioned folders preserve all historical exports while keeping the requested outward filename.
     path=default_storage.save(f'generated/plant/{q.id}/R{rev.revision_number}/{checksum[:16]}/{name}',raw)

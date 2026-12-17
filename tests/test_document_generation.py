@@ -13,9 +13,11 @@ def test_filename_sanitization():
     assert "/" not in safe_name
     assert "\\" not in safe_name
 
-    fname = generate_quotation_filename("NWT/MUM/2026-27/0001", "Apex Pharma Ltd", 0, "docx")
-    assert fname.endswith("_R0.docx")
-    assert "NWT_MUM_2026-27_0001" in fname
+    assert generate_quotation_filename("NWTS/26_27/230", "Apollo Hospital", 0, "docx",
+        subject="Quotation for RO Spare", quotation_date="15/12/2026") == "Quotation (230) RO Spare - Apollo Hospital (15-12-2026).docx"
+    assert generate_quotation_filename("NWTS/26_27/230", "Apollo Hospital", 2, "pdf",
+        subject="RO Spare", quotation_date="2026-12-15") == "Quotation (230) RO Spare - Apollo Hospital (15-12-2026) R2.pdf"
+    assert generate_quotation_filename("NWTS/26_27/005", "A/B: Pharma", 0, "docx") == "Quotation (005) A-B- Pharma.docx"
 
 
 def test_document_context_and_docx_generation():

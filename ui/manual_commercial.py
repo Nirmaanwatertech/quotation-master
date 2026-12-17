@@ -328,7 +328,9 @@ def render(actor=None, bundle=None):
                                 st.error('PDF conversion could not complete. The editable DOCX is available below.')
             except ValueError as exc:
                 st.error(str(exc))
-        filename = number.replace('/', '_').replace('\\', '_') or 'quotation'
+        from documents.filenames import generate_quotation_filename
+        filename = generate_quotation_filename(number, client, 0, '', subject=plant,
+            quotation_date=quotation_date.strftime('%d/%m/%Y') if quotation_date else '').removesuffix('.')
         if 'manual_docx' in st.session_state:
             st.download_button('Download DOCX', st.session_state.manual_docx, filename+'.docx',
                                mime='application/vnd.openxmlformats-officedocument.wordprocessingml.document')

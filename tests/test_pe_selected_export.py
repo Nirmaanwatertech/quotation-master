@@ -61,7 +61,7 @@ def test_save_and_export_selected_docx_with_revision_history(setup_db,tmp_path,m
     bundle=sq.get_quotation_bundle(q.id,actor=actor)
     assert not validate_selected(bundle),validate_selected(bundle)
     result=exports.export_selected(actor,q.id)
-    assert result['filename']=='NWTS_26_27_173_Kothari_Group.docx'
+    assert result['filename'].startswith('Quotation (173) ') and ' - Kothari Group (' in result['filename'] and result['filename'].endswith(') R1.docx')
     assert Path(result['file_path']).read_bytes()==result['bytes']
     doc=Document(io.BytesIO(result['bytes']));text='\n'.join(p.text for p in doc.paragraphs)
     assert '3. PROCESS BASIS' in text and 'Price Schedule' in text
