@@ -41,6 +41,47 @@ def _render_misc_preview(user: User) -> None:
         return
     render_miscellaneous_preview(user, bundle)
 
+PAGE_TITLES = {
+    "dashboard": "Dashboard",
+    "new_quotation": "Create New Quotation",
+    "quotation_history": "Quotation History",
+    "admin": "Administration",
+    "vendor_upload": "Vendor Upload",
+    "extraction_review": "Extraction Review",
+    "quotation_editor": "Quotation Editor",
+    "preview_download": "Preview & Download",
+    "misc_preview": "Quotation Preview",
+}
+# Where Back goes when the way in is unknown (e.g. after a reload)
+DEFAULT_PARENT = {"vendor_upload": "new_quotation", "extraction_review": "vendor_upload"}
+
+
+def _track_page(page: str, sidebar_keys) -> list[str]:
+    """The path taken to this page: a sidebar page starts it, sub-pages extend it, revisits cut it back."""
+    trail = st.session_state.get("_page_trail") or []
+    if page in sidebar_keys:
+        trail = [page]
+    elif page in trail:
+        trail = trail[: trail.index(page) + 1]
+    else:
+        trail = trail + [page]
+    st.session_state["_page_trail"] = trail
+    return trail
+
+
+def _render_back_button(page: str, visible_sidebar) -> None:
+    """Top-left Back on every screen opened from a quotation action."""
+    trail = _track_page(page, visible_sidebar)
+    target = trail[-2] if len(trail) > 1 else DEFAULT_PARENT.get(page, "dashboard")
+    if target not in visible_sidebar and target not in SUB_PAGES:
+        target = "dashboard"
+    back_col, _ = st.columns([1.4, 5])
+    if back_col.button(f"← Back to {PAGE_TITLES.get(target, 'Dashboard')}", key="top_back_button"):
+        st.session_state["_page_trail"] = trail[:-1] if len(trail) > 1 else [target]
+        st.session_state["page"] = target
+        st.rerun()
+
+
 # Primary navigation pages visible in the sidebar menu
 # key -> (label, required_permission, render_func)
 SIDEBAR_PAGES = {
@@ -180,8 +221,10 @@ def route() -> None:
     # Render appropriate screen
     curr_target = st.session_state.get("page", "dashboard")
     if curr_target in SUB_PAGES:
+        _render_back_button(curr_target, visible_sidebar)
         SUB_PAGES[curr_target](user)
     elif curr_target in visible_sidebar:
+        _track_page(curr_target, visible_sidebar)
         visible_sidebar[curr_target][2](user)
     else:
         screen("dashboard")(user)
