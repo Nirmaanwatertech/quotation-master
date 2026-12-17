@@ -56,6 +56,39 @@ PAGE_TITLES = {
 DEFAULT_PARENT = {"vendor_upload": "new_quotation", "extraction_review": "vendor_upload"}
 
 
+_SCROLL_TO_TOP = """
+<script>
+// A new screen starts at its top. Streamlit keeps a page pinned to the bottom while it loads if the
+// previous screen was scrolled to the bottom (short laptop screens), so hold the top until the user
+// scrolls or types, or the screen has had time to load. Reruns on the same screen do nothing.
+(() => {
+  const parent = window.parent, doc = parent.document, screen = "__SCREEN__";
+  if (parent.__nirmaanScreen === screen) return;
+  parent.__nirmaanScreen = screen;
+  const main = () => doc.querySelector('[data-testid="stMain"]') || doc.querySelector('section.main');
+  let stop = false;
+  const release = () => { stop = true; };
+  ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach((e) => doc.addEventListener(e, release, { once: true, capture: true }));
+  const started = Date.now();
+  const hold = () => {
+    if (stop || parent.__nirmaanScreen !== screen || Date.now() - started > 20000) return;
+    const el = main();
+    if (el && el.scrollTop !== 0) el.scrollTop = 0;
+    setTimeout(hold, 100);
+  };
+  hold();
+})();
+</script>
+"""
+
+
+def _scroll_to_top_on_new_screen(page: str) -> None:
+    """Rendered on every run at the same place (so nothing below it shifts); acts only when the screen changes."""
+    import streamlit.components.v1 as components
+    screen = page + ":" + str(st.session_state.get("edit_quotation_id") or st.session_state.get("view_quotation_id") or "")
+    components.html(_SCROLL_TO_TOP.replace("__SCREEN__", "".join(ch for ch in screen if ch.isalnum() or ch in ":_-")), height=0)
+
+
 def _track_page(page: str, sidebar_keys) -> list[str]:
     """The path taken to this page: a sidebar page starts it, sub-pages extend it, revisits cut it back."""
     trail = st.session_state.get("_page_trail") or []
@@ -75,8 +108,7 @@ def _render_back_button(page: str, visible_sidebar) -> None:
     target = trail[-2] if len(trail) > 1 else DEFAULT_PARENT.get(page, "dashboard")
     if target not in visible_sidebar and target not in SUB_PAGES:
         target = "dashboard"
-    back_col, _ = st.columns([1.4, 5])
-    if back_col.button(f"← Back to {PAGE_TITLES.get(target, 'Dashboard')}", key="top_back_button"):
+    if st.button(f"← Back to {PAGE_TITLES.get(target, 'Dashboard')}", key="top_back_button", width="content"):
         st.session_state["_page_trail"] = trail[:-1] if len(trail) > 1 else [target]
         st.session_state["page"] = target
         st.rerun()
@@ -220,6 +252,7 @@ def route() -> None:
 
     # Render appropriate screen
     curr_target = st.session_state.get("page", "dashboard")
+    _scroll_to_top_on_new_screen(curr_target)
     if curr_target in SUB_PAGES:
         _render_back_button(curr_target, visible_sidebar)
         SUB_PAGES[curr_target](user)
