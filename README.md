@@ -120,7 +120,7 @@ Environment variables take priority over Streamlit secrets, followed by applicat
 
 | Setting or file | Purpose |
 | --- | --- |
-| `DATABASE_URL` | SQLite or PostgreSQL connection |
+| `DATABASE_URL` | SQLite or PostgreSQL connection. The hosted app uses the company's Neon database, in its own `quotation` schema: `postgresql+psycopg2://USER:PASSWORD@DIRECT-HOST/neondb?sslmode=require&options=-csearch_path%3Dquotation` (use Neon's direct host, not the `-pooler` one, so the schema setting applies) |
 | `STORAGE_ROOT` | Uploaded files, generated documents, and saved assets |
 | `LIBREOFFICE_PATH` | LibreOffice executable; common install locations are detected automatically |
 | `AI_PROVIDER`, `GROQ_API_KEY`, `AI_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `OPENAI_API_KEY`, `OPENAI_MODEL` | Optional AI provider configuration |
