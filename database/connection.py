@@ -45,4 +45,4 @@ def init_schema() -> None:
         # Check users table columns
         user_cols = {c["name"] for c in insp.get_columns("users")}
         if "updated_at" not in user_cols:
-            conn.execute(text("ALTER TABLE users ADD COLUMN updated_at DATETIME"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN updated_at TIMESTAMP"))
