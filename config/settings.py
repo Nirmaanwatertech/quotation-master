@@ -76,6 +76,8 @@ AI_PROVIDER = str(get_secret("AI_PROVIDER", "groq")).strip().lower()
 GEMINI_MODEL = get_secret("GEMINI_MODEL", "gemini-3.8-flash")
 OPENAI_MODEL = get_secret("OPENAI_MODEL", "gpt-6-luna")
 AI_MODEL = get_secret("AI_MODEL", "openai/gpt-oss-20b")
+# Groq model that reads pictures of vendor quotations (its text models cannot)
+GROQ_VISION_MODEL = get_secret("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
 
 # Storage
 STORAGE_ROOT = Path(get_secret("STORAGE_ROOT", str(Path.home() / ".local/share/nirmaan-quotation-master/storage")))

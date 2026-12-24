@@ -29,26 +29,29 @@ READING = {'blocks': [
 
 
 class FakeVision:
-    provider = 'openai'
-    model = 'vision-test'
     is_available = True
 
-    def __init__(self, reply):
-        self.reply = reply
+    def __init__(self, *replies):
+        # Each reply is a JSON-able reading, a raw string, or (False, error) for a failed request
+        self.replies = list(replies)
         self.calls = []
 
     def chat_completion(self, messages, **kwargs):
         self.calls.append((messages, kwargs))
-        return True, self.reply if isinstance(self.reply, str) else json.dumps(self.reply), None
+        reply = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+        if isinstance(reply, tuple):
+            return reply[0], reply[1], None
+        return True, reply if isinstance(reply, str) else json.dumps(reply), None
 
 
 @pytest.fixture
 def vision(monkeypatch):
-    def use(reply):
-        client = FakeVision(reply)
-        monkeypatch.setattr(reader, 'default_ai_client', client)
-        monkeypatch.setattr(reader, 'available', lambda: True)
-        return client
+    monkeypatch.setattr(reader, 'RETRY_WAIT', 0)
+
+    def use(*clients):
+        clients = [c if isinstance(c, FakeVision) else FakeVision(c) for c in clients]
+        monkeypatch.setattr(reader, '_readers', lambda: [(f'ai{i}', c) for i, c in enumerate(clients, 1)])
+        return clients[0]
     return use
 
 
@@ -89,21 +92,52 @@ def test_unusable_reply_falls_back(vision, reply):
     assert blocks is None and reason
 
 
-def test_no_vision_ai_falls_back_to_ocr(monkeypatch):
+def test_next_ai_is_tried_when_one_fails(vision):
+    out_of_credit = FakeVision((False, 'AI suggestions are currently unavailable (Status 401).'))
+    unreadable = FakeVision('not json')
+    working = FakeVision(READING)
+    vision(out_of_credit, unreadable, working)
+    blocks, warnings = reader.read_page_with_ai(picture())
+    assert blocks and any(b['kind'] == 'table' for b in blocks)
+    assert len(out_of_credit.calls) == 1 and len(unreadable.calls) == 1 and len(working.calls) == 1
+
+
+def test_busy_ai_is_asked_again_once(vision):
+    busy = FakeVision((False, 'AI suggestions are currently unavailable (Status 429).'), READING)
+    vision(busy)
+    blocks, _ = reader.read_page_with_ai(picture())
+    assert blocks and len(busy.calls) == 2
+
+
+def test_every_reason_is_reported_when_all_fail(vision):
+    vision(FakeVision((False, 'Status 401')), FakeVision((False, 'Status 500')))
+    blocks, reason = reader.read_page_with_ai(picture())
+    assert blocks is None and 'ai1: Status 401' in reason and 'ai2: Status 500' in reason
+
+
+def test_text_recognition_fallback_says_values_may_be_missing(monkeypatch):
     from extraction import pe_pdf_blocks
-    monkeypatch.setattr(reader, 'available', lambda: False)
     ocr = ([{'kind': 'paragraph', 'text': 'OCR'}], ['Verify OCR'])
     monkeypatch.setattr(pe_pdf_blocks, 'read_ocr_blocks', lambda *a, **k: ocr)
-    assert pe_pdf_blocks.read_picture_blocks(picture()) == ocr
+    blocks, warnings = pe_pdf_blocks.read_picture_blocks(picture(), page_number=2)
+    assert blocks == ocr[0] and warnings[1:] == ['Verify OCR']
+    assert 'Page 2' in warnings[0] and 'no AI that reads pictures is set up' in warnings[0]
+    assert 'misses quantities and whole rows' in warnings[0]
 
 
-def test_groq_text_model_is_not_used_for_pictures(monkeypatch):
-    monkeypatch.undo()  # the test-wide switch; this test checks the real rule
-    for provider, expected in [('openai', True), ('gemini', True), ('groq', False)]:
-        client = FakeVision({})
-        client.provider = provider
-        monkeypatch.setattr(reader, 'default_ai_client', client)
-        assert reader.available() is expected
+def test_every_ai_key_is_used_whatever_the_provider_setting(monkeypatch):
+    monkeypatch.undo()  # the test-wide switch; this test checks the real list
+    import config.settings as settings
+    from ai import client as client_module
+    keys = {'openai': 'k1', 'groq': 'k2', 'gemini': ''}
+    def build(provider=None, model=None, api_key=None):
+        made = client_module.AIClient.__new__(client_module.AIClient)
+        made.provider, made.model, made.api_key = provider, model, keys[provider]
+        return made
+    monkeypatch.setattr(reader, 'AIClient', build)
+    readers = reader._readers()
+    assert [name for name, _ in readers] == ['openai', 'groq']
+    assert dict(readers)['groq'].model == settings.GROQ_VISION_MODEL
 
 
 def test_uploaded_screenshot_hides_vendor_price_and_offers_a_clean_copy(vision, tmp_path, monkeypatch):
@@ -123,3 +157,19 @@ def test_uploaded_screenshot_hides_vendor_price_and_offers_a_clean_copy(vision, 
     assert source['detected_locked'] and 'Vendor price table' in source['lock_reasons']
     assert not copy['detected_locked']
     assert not any('29000' in cell['text'] for row in copy['rows'] for cell in row['cells'])
+
+
+def test_span_written_as_loose_cells_and_stray_empty_column_are_repaired(vision):
+    vision({'blocks': [{'type': 'table', 'rows': [
+        ['SR NO', 'ITEM', 'MODEL', 'QTY'],
+        ['1', 'RAW WATER', '3.5KG @12M3', '1', ''],
+        ['2', 'HPP', '12M3 @12KG', '1'],
+        ['', 'TOTAL 790000 + GST', 'span', 3],
+    ]}]})
+    blocks, _ = reader.read_page_with_ai(picture())
+    table = blocks[0]
+    assert table['column_count'] == 4
+    texts = [[cell['text'] for cell in row['cells']] for row in table['rows']]
+    assert texts[1] == ['1', 'RAW WATER', '3.5KG @12M3', '1']
+    assert texts[3] == ['', 'TOTAL 790000 + GST']
+    assert table['rows'][3]['cells'][1]['colspan'] == 3
