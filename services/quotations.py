@@ -363,11 +363,11 @@ def get_quotation_bundle(quotation_id: int, revision_number: Optional[int] = Non
 
 
 def delete_quotation(actor: User, quotation_id: int, *, expected_version: int) -> None:
-    """Remove a quotation and its database children atomically, retaining its number reservation."""
+    """Remove a quotation and its database children atomically, and free its number for reuse."""
     from sqlalchemy import insert, select, update
     from database.connection import transaction
     from database.tables import (
-        audit_log as audit_table, generated_documents, quotation_items,
+        audit_log as audit_table, generated_documents, number_reservations, quotation_items,
         quotation_revisions, quotations, reviews,
     )
 
@@ -384,11 +384,26 @@ def delete_quotation(actor: User, quotation_id: int, *, expected_version: int) -
         if not locked.rowcount:
             raise ValueError("Quotation changed. Refresh Quotation History before deleting.")
         revision_ids = select(quotation_revisions.c.id).where(quotation_revisions.c.quotation_id == quotation_id)
+        # Every number this quotation held: its current one and any it had before being renumbered
+        held = {quotation.quotation_number}
+        for (snapshot,) in conn.execute(select(quotation_revisions.c.snapshot_data).where(
+                quotation_revisions.c.quotation_id == quotation_id)):
+            try:
+                number = json.loads(snapshot or "{}").get("quotation_number")
+            except (TypeError, ValueError):
+                number = None
+            if isinstance(number, str) and number.strip():
+                held.add(number.strip())
         conn.execute(generated_documents.delete().where(generated_documents.c.quotation_id == quotation_id))
         conn.execute(reviews.delete().where(reviews.c.quotation_id == quotation_id))
         conn.execute(quotation_items.delete().where(quotation_items.c.revision_id.in_(revision_ids)))
         conn.execute(quotation_revisions.delete().where(quotation_revisions.c.quotation_id == quotation_id))
         conn.execute(quotations.delete().where(quotations.c.id == quotation_id))
+        # Free those numbers so a new quotation can use them again, unless another quotation has one
+        in_use = select(quotations.c.quotation_number).where(quotations.c.quotation_number.in_(held))
+        conn.execute(number_reservations.delete().where(
+            number_reservations.c.quotation_number.in_(held),
+            number_reservations.c.quotation_number.not_in(in_use)))
         conn.execute(insert(audit_table).values(
             user_id=actor.id, action="quotation.delete", entity="quotation", entity_id=str(quotation_id),
             details=json.dumps({"quotation_number": quotation.quotation_number}),

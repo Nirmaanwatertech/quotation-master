@@ -25,7 +25,8 @@ def test_delete_children_and_keep_other_quotation(setup_db):
         for table in [t.quotation_items, t.reviews, t.generated_documents]:
             assert conn.scalar(select(func.count()).select_from(table)) == 0
         assert conn.scalar(select(func.count()).select_from(t.quotation_revisions)) == 1
-        assert conn.scalar(select(func.count()).select_from(t.number_reservations)) == 2
+        # The deleted quotation's number is freed; the other quotation keeps its own
+        assert conn.scalar(select(func.count()).select_from(t.number_reservations)) == 1
         assert conn.scalar(select(func.count()).select_from(t.audit_log).where(t.audit_log.c.action == "quotation.delete")) == 1
 
 
@@ -59,3 +60,51 @@ render(get_by_id({user.id}))
     assert not app.exception
     assert repo.get_by_id(q.id) is None
     assert any("Deleted" in message.value for message in app.success)
+
+
+def test_deleted_number_can_be_used_again(setup_db):
+    sq, user = setup_db
+    first, _ = create(sq, user)
+    last, _ = create(sq, user)
+    sq.delete_quotation(user, last.id, expected_version=last.version)
+    # The latest number deleted: the next new quotation gets it automatically
+    again, _ = create(sq, user)
+    assert again.quotation_number == last.quotation_number
+    # An earlier number deleted: it can be chosen again as the serial
+    serial = int(first.quotation_number.rsplit("/", 1)[-1])
+    sq.delete_quotation(user, first.id, expected_version=first.version)
+    reused = sq.create_new_quotation(user, quotation_format="plant_equipment", city="mumbai",
+                                     initial_snapshot={}, serial=serial)[0]
+    assert reused.quotation_number == first.quotation_number
+
+
+def test_delete_frees_a_number_held_before_renumbering(setup_db):
+    sq, user = setup_db
+    q, rev = sq.create_new_quotation(user, quotation_format="commercial", city="mumbai",
+                                     initial_snapshot={"date": "2026-10-06"}, serial=7)
+    assert q.quotation_number == "NWTS/26_27/007"
+    manual = {"number": "NWTS/26_27/009", "date": "2026-10-06", "client": "Demo", "address": "Demo address",
+              "plant": "Softener", "include_site": False, "include_attention": False,
+              "rows": [{"id": "r1", "description": "Supply", "amount": "", "custom": {}}], "terms": [], "columns": []}
+    snapshot = {"date": "2026-10-06", "manual_commercial": manual}
+    assert sq.save_quotation_draft(user, q.id, rev.id, snapshot_data=snapshot, items=[], expected_version=q.version)
+    q = repo.get_by_id(q.id)
+    assert q.quotation_number == "NWTS/26_27/009"
+    sq.delete_quotation(user, q.id, expected_version=q.version)
+    for serial in (7, 9):
+        assert sq.create_new_quotation(user, quotation_format="commercial", city="mumbai",
+                                       initial_snapshot={"date": "2026-10-06"}, serial=serial)[0]
+
+
+def test_delete_keeps_a_number_another_quotation_uses(setup_db):
+    sq, user = setup_db
+    q, rev = create(sq, user)
+    other, _ = create(sq, user)
+    with transaction() as conn:
+        # An old revision that once carried the other quotation's number
+        conn.execute(t.quotation_revisions.update().where(t.quotation_revisions.c.id == rev.id).values(
+            snapshot_data='{"quotation_number": "%s"}' % other.quotation_number))
+    sq.delete_quotation(user, q.id, expected_version=q.version)
+    with pytest.raises(ValueError, match="already reserved"):
+        sq.create_new_quotation(user, quotation_format="plant_equipment", city="mumbai", initial_snapshot={},
+                                serial=int(other.quotation_number.rsplit("/", 1)[-1]))

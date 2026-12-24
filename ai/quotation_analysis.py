@@ -45,7 +45,42 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
         "selected_terms_count": len(snapshot.get("terms", [])),
     }
 
-    if q and q.quotation_format == "miscellaneous":
+    # Miscellaneous and Commercial quotations are typed by hand, so both get a full proofread
+    manual_format = q.quotation_format if q and q.quotation_format in {"miscellaneous", "commercial"} else None
+
+    if manual_format == "commercial":
+        manual = snapshot.get("manual_commercial", {})
+        names = {"sr": "Sr. No.", "description": "Description", "amount": "Amount"} | {
+            column.get("id"): column.get("name", "") for column in manual.get("columns", [])}
+        # The price table as the client reads it; ids and empty totals would only mislead the review
+        quotation_summary = {
+            "quotation_number": q.quotation_number,
+            "format": "commercial",
+            "commercial_quotation": {
+                key: manual.get(key) for key in (
+                    "date", "client", "address", "site", "attention", "include_site",
+                    "include_attention", "plant", "terms", "signatory_name", "signatory_email")
+            },
+        }
+        include = manual.get("include_amount", True) is not False
+        order = [key for key in (manual.get("column_order") or ["sr", "description", "amount"])
+                 if key in names and (include or key != "amount")]
+        quotation_summary["commercial_quotation"]["price_table_columns"] = [names[key] for key in order]
+        quotation_summary["commercial_quotation"]["price_table_rows"] = [
+            {names[key]: (str(index) if key == "sr" else row.get(key, "") if key in {"description", "amount"}
+                          else (row.get("custom") or {}).get(key, "")) for key in order}
+            for index, row in enumerate(manual.get("rows", []), 1)]
+        sys_prompt += (
+            "\nThis is a short Commercial quotation: client details, a product name, a price table "
+            "and the selected commercial terms. Review the authored wording, the price table and the "
+            "terms for errors, gaps and inconsistencies. The price table may deliberately have no "
+            "Amount column and rows may have no amount: do not report missing prices, zero totals, "
+            "GST or plant specifications unless the text itself contradicts something. Sites and "
+            "Kind Attn' are left out of the document when include_site or include_attention is false. "
+            "Preserve standard term wording and report concerns as suggestions, never invent terms."
+        )
+
+    if manual_format == "miscellaneous":
         manual = snapshot.get("manual_miscellaneous", {})
         # Send authored content, preserving order and incomplete entries, but no local asset paths.
         quotation_summary["miscellaneous_quotation"] = {
@@ -69,7 +104,7 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
         )
 
     language_instruction = ""
-    if q and q.quotation_format == "miscellaneous":
+    if manual_format:
         sys_prompt += (
             "\nExplicitly proofread every enabled authored section: subject, introduction, "
             "paragraphs, headings, bullet/numbered points, table headers and cells, pricing "
@@ -96,13 +131,13 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
                 "'critical_warnings' (list of strings),\n"
                 "'technical_suggestions' (list of strings),\n"
                 "'commercial_suggestions' (list of strings).\n\n"
-                + language_instruction + f"Quotation Data:\n{json.dumps(quotation_summary, indent=2)}"
+                + language_instruction + f"Quotation Data:\n{json.dumps(quotation_summary, indent=2, default=str)}"
             ),
         },
     ]
 
     request_options = {"temperature": 0.1, "response_format": {"type": "json_object"}}
-    if q and q.quotation_format == "miscellaneous":
+    if manual_format:
         request_options["max_tokens"] = 6000
         if getattr(default_ai_client, "model", "") in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
             properties = {"score": {"type": "number"}}
@@ -117,7 +152,7 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
             }
             request_options["reasoning_effort"] = "low"
     success, content, detail = default_ai_client.chat_completion(messages, **request_options)
-    if not success and q and q.quotation_format == "miscellaneous":
+    if not success and manual_format:
         try:
             error_code = json.loads(detail or "{}").get("error", {}).get("code")
         except (ValueError, TypeError, AttributeError):
@@ -154,7 +189,7 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
         for key in ["critical_warnings", "technical_suggestions", "commercial_suggestions"]:
             if not isinstance(data.get(key), list) or any(not isinstance(v, str) for v in data[key]):
                 raise ValueError("Invalid findings")
-        if q and q.quotation_format == "miscellaneous":
+        if manual_format:
             language = data.get("language_suggestions")
             if not isinstance(language, list) or any(not isinstance(v, str) for v in language):
                 raise ValueError("Invalid language findings")
@@ -166,7 +201,7 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
             "commercial_suggestions": data.get("commercial_suggestions", []),
             "message": "AI analysis completed.",
         }
-        if q and q.quotation_format == "miscellaneous":
+        if manual_format:
             result["language_suggestions"] = data["language_suggestions"]
         return result
     except Exception:

@@ -11,6 +11,9 @@ next(b for b in app.button if b.label == 'Generate DOCX').click().run()
 assert app.error
 app.radio(key='manual_include_site').set_value('Yes').run()
 app.radio(key='manual_include_attention').set_value('Yes').run()
+# No Amount column until it is switched on
+assert app.checkbox(key='manual_include_amount').value is False
+app.checkbox(key='manual_include_amount').check().run()
 fields = {'Client Name':'Demo Client','Client Address':'Demo Address','Site Name':'Demo Site',
           'Attention Name':'Demo Contact','Product Name':'100 KLD RO Plant', 'Amount (optional)':'500000'}
 for label, value in fields.items():

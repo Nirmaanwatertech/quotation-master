@@ -122,7 +122,8 @@ def initialize(bundle):
     st.session_state['manual_rows'] = payload['rows']
     st.session_state['manual_columns'] = payload.get('columns', [])
     st.session_state['manual_column_order'] = payload.get('column_order', [])
-    st.session_state['manual_include_amount'] = include_amount(payload)
+    # New quotations have no Amount column; ones saved before keep the table they were issued with
+    st.session_state['manual_include_amount'] = include_amount(payload) if snapshot.get('manual_commercial') else False
     st.session_state['manual_alignments'] = dict(payload.get('alignments') or {})
     for key, value in (payload.get('alignments') or {}).items():
         if value in ALIGNMENT_LABELS:
@@ -213,8 +214,8 @@ def render(actor=None, bundle=None):
             attention = st.session_state.get('manual_attention_backup','')
         plant = st.text_input('Product Name', key='manual_plant')
         st.subheader('Price Table')
-        st.caption('Sr. No. and Description are required. Amount and extra columns are optional.')
-        st.session_state.setdefault('manual_include_amount', True)
+        st.caption('Sr. No. and Description are required. The Amount column and extra columns are optional.')
+        st.session_state.setdefault('manual_include_amount', False)
         amount_on = st.checkbox('Include Amount column', key='manual_include_amount')
         columns_changed = False
         if st.button('+ Add Column'):
@@ -318,6 +319,7 @@ def render(actor=None, bundle=None):
                     column_order=list(st.session_state.manual_column_order), terms=terms,
                     include_amount=amount_on, alignments=dict(alignments))
         digest = sha256(repr(data).encode()).hexdigest()
+        render_ai_check(bundle, data, digest)
         if st.session_state.get('manual_output_digest') != digest:
             for key in ['manual_docx', 'manual_pdf']:
                 st.session_state.pop(key, None)
@@ -419,6 +421,46 @@ def render(actor=None, bundle=None):
             except ValueError:
                 st.caption('Complete the required fields with numeric amounts to show the actual document preview.')
                 preview(data,template_path=assets.get('template_path'),seal_path=assets.get('seal_path'))
+
+
+def render_ai_check(bundle, data, digest):
+    """Proofread the Commercial quotation with AI; suggestions never change the draft."""
+    st.subheader('AI Quotation Check')
+    st.caption('Check spelling, grammar and wording in the client details, price table and terms, plus missing '
+               'or unclear details. Suggestions do not change your draft.')
+    if st.button('Check Quotation with AI', key='manual_ai_check'):
+        from types import SimpleNamespace
+        from ai.quotation_analysis import analyze_quotation_content
+        payload = copy.deepcopy(data)
+        if payload.get('date'):
+            payload['date'] = payload['date'].isoformat()
+        quotation = bundle['quotation'] if bundle else None
+        review = {'quotation': SimpleNamespace(
+            quotation_number=data.get('number', ''), quotation_format='commercial',
+            city=getattr(quotation, 'city', '')), 'snapshot': {'manual_commercial': payload}, 'items': []}
+        with st.spinner('Checking the complete quotation...'):
+            st.session_state['manual_ai_review'] = (digest, analyze_quotation_content(review))
+    saved = st.session_state.get('manual_ai_review')
+    if not saved:
+        return
+    if saved[0] != digest:
+        st.caption('The quotation has changed. Run the AI check again for updated findings.')
+        return
+    result = saved[1]
+    if not result.get('success'):
+        st.info(result.get('message', 'AI check unavailable.'))
+        return
+    st.metric('Overall Quotation Quality', f"{result['score']}/10")
+    for key, title in [('language_suggestions', 'Spelling, grammar and wording corrections'),
+                       ('critical_warnings', 'Issues to review'),
+                       ('technical_suggestions', 'Content suggestions'),
+                       ('commercial_suggestions', 'Terms suggestions')]:
+        st.markdown(f'**{title}**')
+        findings = result.get(key, [])
+        for finding in findings:
+            st.write('• ' + finding)
+        if not findings:
+            st.caption('No issues reported in this category.')
 
 
 def live_pdf_preview(data, template_path, seal_path):
