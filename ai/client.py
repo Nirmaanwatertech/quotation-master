@@ -40,6 +40,7 @@ class AIClient:
         response_format: Optional[dict[str, Any]] = None,
         reasoning_effort: Optional[str] = None,
         model: Optional[str] = None,
+        timeout: Optional[float] = None,
     ) -> tuple[bool, str, Optional[str]]:
         """Executes chat completion. Returns (success, content_or_error, raw_reason)."""
         if not self.is_available:
@@ -72,7 +73,7 @@ class AIClient:
                 f"{self.base_url}/chat/completions",
                 headers=headers,
                 json=payload,
-                timeout=90 if self.provider == "openai" else 25,
+                timeout=timeout or (90 if self.provider == "openai" else 25),
             )
             if resp.status_code == 200:
                 data = resp.json()

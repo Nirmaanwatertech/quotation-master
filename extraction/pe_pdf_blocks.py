@@ -186,9 +186,14 @@ def read_ocr_blocks(image_bytes, *, page_number=1, coordinate_scale=1):
 def read_picture_blocks(image_bytes, *, page_number=1, coordinate_scale=1):
     """A picture of a page: read by a vision AI when one is set up, otherwise by OCR."""
     from extraction.pe_ai_reader import read_page_with_ai
-    blocks,reason=read_page_with_ai(image_bytes,page_number=page_number,coordinate_scale=coordinate_scale)
-    if blocks:return blocks,reason
-    return read_ocr_blocks(image_bytes,page_number=page_number,coordinate_scale=coordinate_scale)
+    read,reason=read_page_with_ai(image_bytes,page_number=page_number,coordinate_scale=coordinate_scale)
+    if read:return read,reason  # the AI's blocks and warnings
+    blocks,warnings=read_ocr_blocks(image_bytes,page_number=page_number,coordinate_scale=coordinate_scale)
+    # Text recognition misses values in screenshots: say so plainly, with the reason
+    warnings=[f'Page {page_number} is a picture and the AI could not read it ({reason}). Text recognition was used instead, '
+              'and it often misses quantities and whole rows in screenshots: check every row against the original page, '
+              'or upload the page again in a minute.']+warnings
+    return blocks,warnings
 
 
 def read_pdf_blocks(file_bytes, page_images):
