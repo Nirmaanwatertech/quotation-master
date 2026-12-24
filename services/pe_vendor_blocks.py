@@ -7,6 +7,8 @@ _COMMERCIAL=re.compile(r'^(?:\d+[.)\]]\s*)?(?:price(?:s|\s*list)?\s*[:]?|commerc
 _LEGAL=re.compile(r'\b(?:terms\s*(?:and|&)\s*conditions|warranty|force\s+majeure|arbitration|consequential\s+damages|warehousing\s+charges)\b',re.I)
 _PRICE_HEADER=re.compile(r'\b(?:prices?|amount|unit\s+rate|cost|subtotal|grand\s+total|currency)\b',re.I)
 _PRICE_FOOTER=re.compile(r'^\s*[*:–-]*\s*(?:total(?:\s+amount)?(?=\s*(?:[:₹\d+]|$))|grand\s+total\b|sub\s*total\b|[cis]?gst\b|(?:[\d,]+(?:\.\d+)?\s*(?:\+|plus)\s*gst)\b)',re.I)
+# Price lines outside a table, also as text recognition joins them ("TOTALAMOUNT = 9Q0000PLUSGST")
+_PRICE_TEXT=re.compile(r'total\s*amount|grand\s*total|plus\s*gst|\+\s*gst|gst\s*extra|[\d,]+\s*/-',re.I)
 _TITLE=re.compile(r'\b(?:techno[\s-]*commercial\s+(?:offer|proposal)|quotation|proposal\s+for|unpriced|offer\s+for)\b',re.I)
 
 
@@ -69,7 +71,7 @@ def classify_blocks(blocks):
                 commercial=True
             elif commercial and not legal:
                 commercial=False
-        if _PRICE_FOOTER.search(text) and block['kind']!='table':
+        if block['kind']!='table' and (_PRICE_FOOTER.search(text) or (len(text)<120 and _PRICE_TEXT.search(text))):
             reasons.append('Vendor price / tax footer')
         if _COMMERCIAL.search(text) or (block['kind']=='heading' and _LEGAL.search(text)):
             commercial=True
