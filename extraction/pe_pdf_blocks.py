@@ -106,6 +106,10 @@ def _ruled_tables(image):
             # Internal dividers can stop at merged titles and total/footer cells.
             if longest>=min((bottom-top)*.7,row_height*1.8):
                 if not columns or x-columns[-1]>3:columns.append(x)
+        # A screenshot can cut off the table's outer border: the row lines still run to the edge,
+        # so their ends stand in for the missing border (else the first column joins the next).
+        if columns and columns[0]-left>12:columns.insert(0,max(0,left-1))
+        if columns and right-columns[-1]>12:columns.append(min(width-1,right))
         if len(columns)<2:continue
         xs=[x/factor for x in columns];ys=[y/factor for y in lines]
         boundaries=[]
@@ -124,12 +128,117 @@ def _ruled_tables(image):
     return distinct
 
 
+def _add_unruled_last_rows(grid,words):
+    """A last row whose bottom line is only partly drawn still belongs to the table.
+
+    Words just under the last line, spread over two or more columns, become one more row
+    (checked again for up to three rows, which also takes in a TOTAL line under the items).
+    """
+    xs,ys=grid['x'],list(grid['y'])
+    if len(ys)<3:return
+    row_height=statistics.median(b-a for a,b in zip(ys,ys[1:]))
+    boundaries=grid.setdefault('boundaries',[list(range(len(xs)))]*(len(ys)-1))
+    for _ in range(3):
+        bottom=ys[-1]
+        below=[w for w in words if xs[0]<=(w['bbox'][0]+w['bbox'][2])/2<=xs[-1]
+               and w['bbox'][1]>bottom+1 and (w['bbox'][1]+w['bbox'][3])/2<bottom+row_height*1.5]
+        columns={next(i for i in range(len(xs)-1) if (w['bbox'][0]+w['bbox'][2])/2<=xs[i+1]) for w in below}
+        if len(columns)<2:break
+        ys.append(min(max(w['bbox'][3] for w in below)+row_height*.25,bottom+row_height*1.6))
+        boundaries.append(list(range(len(xs))))
+    grid['y']=ys
+
+
+NUMBER=__import__('re').compile(r'\d+(?:[.,]\d+)?')
+
+
+def _reread_number(image,box,pytesseract):
+    """Readings of one small cell on its own: enlarged, black on white, digits only, at three contrasts."""
+    left,top,right,bottom=box;inset=3
+    crop=image.crop((int(left+inset),int(top+inset),int(right-inset),int(bottom-inset))).convert('L')
+    if crop.width<2 or crop.height<2:return []
+    crop=crop.resize((crop.width*4,crop.height*4),Image.LANCZOS)
+    readings=[]
+    # Each threshold turns coloured cell fills (yellow, blue) white and keeps dark digits
+    for threshold in (110,140,170):
+        bw=crop.point(lambda v,t=threshold:0 if v<t else 255)
+        if bw.histogram()[0]<bw.width*bw.height*.003:continue
+        framed=Image.new('L',(bw.width+40,bw.height+40),255);framed.paste(bw,(20,20))
+        text=pytesseract.image_to_string(framed,config='--psm 7 -c tessedit_char_whitelist=0123456789.,',timeout=8).strip()
+        if NUMBER.fullmatch(text):readings.append(text)
+    return readings
+
+
+HEADING=__import__('re').compile(r'\b(?:s\.?\s*r\.?\s*no|s\.?\s*no|sr|qty|quantity|nos|item|items|product|d[ei]s[ck]ription|'
+    r'particulars|make|brand|model|specification|size|capacity|rate|price|amount|total|unit|remarks?)\b',__import__('re').I)
+JUNK=__import__('re').compile(r'[|_@¥{}\[\]~\\]|—{1,}|_{2,}')
+
+
+def _junk_ratio(text):
+    """Share of characters that are stray marks rather than letters, digits or ordinary punctuation."""
+    text=text.strip()
+    if not text:return 1
+    import re
+    return len(re.findall(r'[^A-Za-z0-9\s.,:;/()"\'&+*%#-]|—|_',text))/len(text)
+
+
+def _reread_text(image,box,pytesseract):
+    """One cell read again on its own, black on white: coloured header fills garble page-wide OCR."""
+    left,top,right,bottom=box;inset=3
+    crop=image.crop((int(left+inset),int(top+inset),int(right-inset),int(bottom-inset))).convert('L')
+    if crop.width<2 or crop.height<2:return ''
+    crop=crop.resize((crop.width*3,crop.height*3),Image.LANCZOS).point(lambda v:0 if v<140 else 255)
+    framed=Image.new('L',(crop.width+40,crop.height+40),255);framed.paste(crop,(20,20))
+    return ' '.join(pytesseract.image_to_string(framed,config='--psm 6',timeout=8).split())
+
+
+def _reread_number_columns(image,rows,pytesseract):
+    """Sr. No. and quantity columns hold short numbers that page-wide OCR misreads ("ys", "i", 2 for 1)."""
+    columns={}
+    for row in rows[1:]:
+        for cell in row['cells']:
+            if cell['colspan']==1 and cell['text'].strip():
+                columns.setdefault(cell['column'],[]).append(cell['text'].strip())
+    numeric={column for column,values in columns.items()
+             if len(values)>=3 and sum(bool(NUMBER.fullmatch(v)) for v in values)>=.5*len(values)}
+    import re
+    # The column header row (most of its cells are words) keeps its words: "QTY" is not a number
+    header=next((index for index,row in enumerate(rows[:3])
+                 if sum(len(re.findall(r'[A-Za-z]',c['text']))>=2 for c in row['cells'])>=max(2,len(row['cells'])*.6)),-1)
+    for index,row in enumerate(rows):
+        for cell in row['cells']:
+            box=cell.pop('_box')
+            text=cell['text'].strip()
+            if index==header or JUNK.search(text):
+                clearer=_reread_text(image,box,pytesseract)
+                # A header cell takes the second reading when only that one is a usual column name
+                heading=index==header and HEADING.search(clearer or '') and not HEADING.search(text)
+                if clearer and (heading or JUNK.search(text) and _junk_ratio(clearer)<_junk_ratio(text)):
+                    cell['text']=text=clearer;cell['paragraphs']=[{'text':clearer,'runs':[]}]
+            if index<=header or cell['column'] not in numeric or cell['colspan']!=1 or len(text)>4:
+                continue
+            readings=_reread_number(image,box,pytesseract)
+            # The first reading stands when a close reading agrees with it; otherwise the most common one wins
+            if not readings or text in readings:
+                continue
+            reread=max(set(readings),key=readings.count)
+            cell['text']=reread;cell['paragraphs']=[{'text':reread,'runs':[]}]
+
+
 def read_ocr_blocks(image_bytes, *, page_number=1, coordinate_scale=1):
     import shutil
     if not shutil.which('tesseract'):
         return [],['OCR engine is unavailable. The original page is retained; add or verify source blocks manually.']
     import pytesseract
     image=Image.open(io.BytesIO(image_bytes)).convert('RGB')
+    grids=_ruled_tables(image)
+    # Grid lines are read as "|", "i" or "1" and glue a Sr. No. to the next word: blank them first
+    from PIL import ImageDraw
+    image=image.copy();draw=ImageDraw.Draw(image)
+    for grid in grids:
+        left,right,top,bottom=grid['x'][0],grid['x'][-1],grid['y'][0],grid['y'][-1]
+        for x in grid['x']:draw.rectangle([x-2,top-2,x+2,bottom+2],fill='white')
+        for y in grid['y']:draw.rectangle([left-2,y-2,right+2,y+2],fill='white')
     output=pytesseract.image_to_data(image,output_type=pytesseract.Output.DICT,config='--psm 11',timeout=45)
     words=[]
     for index,text in enumerate(output.get('text',[])):
@@ -138,7 +247,8 @@ def read_ocr_blocks(image_bytes, *, page_number=1, coordinate_scale=1):
         words.append({'text':text,'bbox':[x,y,x+w,y+h], 'line':tuple(output[k][index] for k in ['block_num','par_num','line_num']),
                       'confidence':float(output['conf'][index])/100})
     tables=[];covered=set()
-    for grid in _ruled_tables(image):
+    for grid in grids:
+        _add_unruled_last_rows(grid,words)
         xs,ys=grid['x'],grid['y'];rows=[];logical=[]
         for ri,(top,bottom) in enumerate(zip(ys,ys[1:])):
             cells=[];logical.append([])
@@ -159,9 +269,11 @@ def read_ocr_blocks(image_bytes, *, page_number=1, coordinate_scale=1):
                         histogram=crop.convert('L').histogram()
                         if sum(histogram[:120])>=max(5,crop.width*crop.height*.002):
                             text=pytesseract.image_to_string(crop,config='--psm 6',timeout=8).strip()
-                cells.append({'row':ri,'column':ci,'rowspan':1,'colspan':end-ci,'text':text,'paragraphs':[{'text':text,'runs':[]}],'vmerge':None,'tables':[]})
+                cells.append({'row':ri,'column':ci,'rowspan':1,'colspan':end-ci,'text':text,'paragraphs':[{'text':text,'runs':[]}],'vmerge':None,'tables':[],
+                              '_box':(left,top,right,bottom)})
                 logical[-1].extend({'origin_row':ri,'origin_column':ci,'merged':column!=ci} for column in range(ci,end))
             rows.append({'cells':cells,'repeat_header':False})
+        _reread_number_columns(image,rows,pytesseract)
         bbox=[xs[0],ys[0],xs[-1],ys[-1]]
         tables.append({'kind':'table','text':'\n'.join('\t'.join(c['text'] for c in r['cells']) for r in rows),
                        'rows':rows,'grid':logical,'column_count':len(xs)-1,'bbox':bbox,'region':'body','ocr':True,
