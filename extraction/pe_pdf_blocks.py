@@ -183,6 +183,14 @@ def read_ocr_blocks(image_bytes, *, page_number=1, coordinate_scale=1):
     return blocks,warnings
 
 
+def read_picture_blocks(image_bytes, *, page_number=1, coordinate_scale=1):
+    """A picture of a page: read by a vision AI when one is set up, otherwise by OCR."""
+    from extraction.pe_ai_reader import read_page_with_ai
+    blocks,reason=read_page_with_ai(image_bytes,page_number=page_number,coordinate_scale=coordinate_scale)
+    if blocks:return blocks,reason
+    return read_ocr_blocks(image_bytes,page_number=page_number,coordinate_scale=coordinate_scale)
+
+
 def read_pdf_blocks(file_bytes, page_images):
     blocks=[];warnings=[];methods=[];dimensions=[]
     with pdfplumber.open(io.BytesIO(file_bytes)) as document:
@@ -192,18 +200,28 @@ def read_pdf_blocks(file_bytes, page_images):
             if len(text.strip())<20:
                 data=page_images[number-1]
                 with Image.open(io.BytesIO(data)) as img:scale=img.width/page.width
-                extracted,messages=read_ocr_blocks(data,page_number=number,coordinate_scale=scale)
+                extracted,messages=read_picture_blocks(data,page_number=number,coordinate_scale=scale)
                 blocks.extend(extracted);warnings.extend(messages);methods.append('ocr')
             else:blocks.extend(_text_page(page,number));methods.append('direct')
-    # Repeated text close to the page edges is page furniture, independently of vendor.
+    # Text, logos and bars repeated near the page edges are the vendor's letterhead, independently of vendor.
+    # The band is a fifth of the page: letterheads run to an address line or a row of partner logos.
+    def signature(block):
+        text=' '.join(block.get('text','').split()).casefold()
+        if text:return text
+        # A logo or a coloured bar has no text: it repeats at the same place on every page
+        return (block['kind'],)+tuple(round(v) for v in block['bbox'])
+    def edge(block):
+        page=dimensions[block['page_number']-1]
+        if block['bbox'][3]<page['height']*.2:return 'header'
+        if block['bbox'][1]>page['height']*.8:return 'footer'
+        return None
     repeats=defaultdict(set)
     for block in blocks:
-        text=' '.join(block.get('text','').split()).casefold();page=dimensions[block['page_number']-1]
-        if text and (block['bbox'][3]<page['height']*.1 or block['bbox'][1]>page['height']*.9):repeats[text].add(block['page_number'])
+        if edge(block):repeats[signature(block)].add(block['page_number'])
     for index,block in enumerate(blocks):
-        text=' '.join(block.get('text','').split()).casefold();page=dimensions[block['page_number']-1]
-        if len(repeats.get(text,[]))>1:
-            block['region']='header' if block['bbox'][3]<page['height']*.1 else 'footer'
+        region=edge(block)
+        if region and len(repeats.get(signature(block),[]))>1:
+            block['region']=region
         block.update(order=index,id=_id(index,block.get('text',''),block['page_number']))
     return {'blocks':blocks,'assets':{},'pages':dimensions,'warnings':list(dict.fromkeys(warnings)),
             'method':'hybrid_pdf' if len(set(methods))>1 else 'ocr_pdf' if 'ocr' in methods else 'direct_pdf'}

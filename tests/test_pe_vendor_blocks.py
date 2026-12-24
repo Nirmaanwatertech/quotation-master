@@ -126,7 +126,7 @@ def test_corrupt_upload_and_docx_does_not_call_ocr(tmp_path,monkeypatch):
     # Rendering can fail gracefully while the complete Word source remains inspectable.
     with patch('extraction.pe_pipeline.save_vendor_file',side_effect=lambda name,data:_save(tmp_path/name,data)), \
          patch('extraction.pe_pipeline.render_vendor_pages',return_value={'pages':[],'pdf_bytes':None,'warnings':['Renderer unavailable']}), \
-         patch('extraction.pe_pipeline.read_ocr_blocks',side_effect=AssertionError('DOCX must not use OCR')):
+         patch('extraction.pe_pipeline.read_picture_blocks',side_effect=AssertionError('DOCX must not use OCR')):
         result=run_extraction_pipeline('other.docx',vendor_docx())
     assert result['success'] and result['pe_vendor_document']['blocks']
     assert 'Renderer unavailable' in result['pe_vendor_document']['warnings']

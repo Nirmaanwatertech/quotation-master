@@ -5,7 +5,7 @@ import uuid
 from pathlib import Path
 from extraction.file_validation import validate_vendor_file
 from extraction.pe_docx_blocks import read_docx_blocks
-from extraction.pe_pdf_blocks import read_pdf_blocks, read_ocr_blocks
+from extraction.pe_pdf_blocks import read_pdf_blocks, read_picture_blocks
 from extraction.pe_component_tables import prepare_component_tables
 from services.pe_vendor_blocks import classify_blocks
 from storage.uploads import save_vendor_file
@@ -36,10 +36,10 @@ def run_extraction_pipeline(filename,file_bytes):
         elif ext=='.pdf':
             parsed=read_pdf_blocks(file_bytes,images);method=parsed['method'];warnings.extend(parsed['warnings'])
         else:
-            blocks,messages=read_ocr_blocks(images[0]);warnings.extend(messages)
+            blocks,messages=read_picture_blocks(images[0]);warnings.extend(messages)
             for index,block in enumerate(blocks):
                 block.update(order=index,id='b-'+hashlib.sha256(f'{index}:{block.get("text")}'.encode()).hexdigest()[:16])
-            parsed={'blocks':blocks,'assets':{}};method='ocr_image'
+            parsed={'blocks':blocks,'assets':{}};method='ai_image' if any(b.get('ai_read') for b in blocks) else 'ocr_image'
         if not parsed['blocks']:warnings.append('No source blocks were extracted. The original file is retained; verify the scan or try a readable DOCX/PDF.')
         prepared=prepare_component_tables(parsed['blocks'])
         if any(b.get('technical_projection') for b in prepared):

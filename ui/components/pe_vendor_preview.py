@@ -39,7 +39,8 @@ def _show_block(block,document):
     if block.get('section_ids') and st.button('Add entire section (available blocks)', disabled=is_locked(block), key='pe_vendor_section_'+block['id']):
         add_blocks(document, block['section_ids'])
         st.rerun()
-    if block.get('requires_verification'):st.warning('OCR source: verify this block against the original page.')
+    if block.get('ai_read'):st.warning('Read by AI from a picture: check quantities and models against the original page.')
+    elif block.get('requires_verification'):st.warning('OCR source: verify this block against the original page.')
     if block['kind']=='table':
         st.markdown(_table_html(block),unsafe_allow_html=True)
         st.caption('Merged cells, rows and columns are retained. Row/column picking belongs to the next stage.')
