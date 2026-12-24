@@ -12,7 +12,8 @@ from zipfile import ZipFile
 import xml.etree.ElementTree as ET
 import streamlit as st
 import streamlit.components.v1 as components
-from documents.manual_commercial import TERM_DEFAULTS, MASTER, generate, suggested_number, validate, amount_display, column_order
+from documents.manual_commercial import (TERM_DEFAULTS, MASTER, ALIGNMENT_LABELS, generate, suggested_number, validate, amount_display,
+    column_order, column_alignment, default_alignment, include_amount)
 
 
 def new_row():
@@ -64,18 +65,26 @@ def preview(data, *, template_path=None, seal_path=None):
     names = {'sr': 'Sr. No.', 'description': 'Description', 'amount': 'Amount'} | {c['id']: c['name'] for c in data['columns']}
     headers = [names[key] for key in order]
     prices = ''
+    def align(key, value=''):
+        chosen = column_alignment(data, key) or default_alignment(key)
+        if chosen is None:  # custom column: numbers centred, text left
+            chosen = 'center' if str(value).strip().replace('.', '', 1).isdigit() else 'left'
+        return ' style="text-align:'+chosen+'"'
     for i,row in enumerate(data['rows'],1):
-        if data.get('format_version',2)<3:
-            amount_html = '<b>'+esc(row['amount'])+'</b>'
+        amount = str(row.get('amount') or '').strip()
+        if not amount:
+            amount_html = ''
+        elif data.get('format_version',2)<3:
+            amount_html = '<b>'+esc(amount)+'</b>'
         else:
             try:
-                numeric, words = amount_display(row['amount'])
+                numeric, words = amount_display(amount)
                 amount_html = '<b>'+esc(numeric)+'</b><br><span style="font-size:11pt">'+esc(words)+'</span>'
             except ValueError:
                 amount_html = ''
-        cells = {'sr': '<td style="text-align:center">'+str(i)+'</td>', 'description': '<td>'+esc(row['description'])+'</td>',
-                 'amount': '<td style="text-align:center">'+amount_html+'</td>'}
-        prices += '<tr>'+''.join(cells.get(key) or '<td>'+esc(row['custom'].get(key,''))+'</td>' for key in order)+'</tr>'
+        cells = {'sr': '<td'+align('sr')+'>'+str(i)+'</td>', 'description': '<td'+align('description')+'>'+esc(row['description'])+'</td>',
+                 'amount': '<td'+align('amount')+'>'+amount_html+'</td>'}
+        prices += '<tr>'+''.join(cells.get(key) or '<td'+align(key, row['custom'].get(key,''))+'>'+esc(row['custom'].get(key,''))+'</td>' for key in order)+'</tr>'
     terms = ''.join(f"<tr><td><b>{esc(term['title'])}</b></td><td>{esc(term['text'])}</td></tr>" for term in data['terms'])
     components.html(f'''<style>body{{font:12pt 'Times New Roman';line-height:1;background:#eee;margin:0}}article{{background:white;padding:0;margin:8px}}.content{{padding:0 12.1%}}table{{border-collapse:collapse;width:100%;margin:16px 0}}td,th{{border:1px solid black;padding:3.5pt 6pt;vertical-align:middle;height:0.77cm;box-sizing:border-box}}th{{text-align:center;background:#bfbfbf}}p{{margin:12px 0}}h3{{font-size:14pt;text-align:center;color:#215e99;text-decoration:underline}}h2{{font-size:16pt;color:#215e99;text-decoration:underline}}.ref{{display:flex;justify-content:space-between}}</style>
     <article><img src="{header}" style="width:100%;margin-bottom:24px"><div class="content"><div class="ref"><b>{esc(data['number'])}</b><b>Date: {data['date'].strftime('%d/%m/%Y')}</b></div>
@@ -90,7 +99,7 @@ def initialize(bundle):
     identity = (bundle['quotation'].id, bundle['revision'].id)
     if st.session_state.get('manual_identity') == identity and 'manual_client' in st.session_state:
         return
-    prefixes = ('manual_', 'column_', 'description_', 'amount_', 'include_', 'option_', 'last_option_', 'details_', 'term_name_', 'term_text_')
+    prefixes = ('manual_', 'column_', 'align_', 'description_', 'amount_', 'include_', 'option_', 'last_option_', 'details_', 'term_name_', 'term_text_')
     for key in list(st.session_state):
         if key.startswith(prefixes):
             st.session_state.pop(key, None)
@@ -113,6 +122,11 @@ def initialize(bundle):
     st.session_state['manual_rows'] = payload['rows']
     st.session_state['manual_columns'] = payload.get('columns', [])
     st.session_state['manual_column_order'] = payload.get('column_order', [])
+    st.session_state['manual_include_amount'] = include_amount(payload)
+    st.session_state['manual_alignments'] = dict(payload.get('alignments') or {})
+    for key, value in (payload.get('alignments') or {}).items():
+        if value in ALIGNMENT_LABELS:
+            st.session_state['align_'+key] = value
     st.session_state['manual_custom_terms'] = []
     st.session_state['manual_number'] = payload['number']
     st.session_state['manual_signatory_name'] = payload.get('signatory_name', snapshot.get('signatory', {}).get('name') or '')
@@ -198,7 +212,10 @@ def render(actor=None, bundle=None):
         else:
             attention = st.session_state.get('manual_attention_backup','')
         plant = st.text_input('Product Name', key='manual_plant')
-        st.subheader('Description / Amount')
+        st.subheader('Price Table')
+        st.caption('Sr. No. and Description are required. Amount and extra columns are optional.')
+        st.session_state.setdefault('manual_include_amount', True)
+        amount_on = st.checkbox('Include Amount column', key='manual_include_amount')
         columns_changed = False
         if st.button('+ Add Column'):
             st.session_state.manual_columns.append({'id': uuid4().hex, 'name': ''})
@@ -208,32 +225,49 @@ def render(actor=None, bundle=None):
             if st.button('Remove Column', key='remove_column_'+column['id']):
                 st.session_state.manual_columns.remove(column)
                 columns_changed = True
-        current_order = column_order({'columns': st.session_state.manual_columns,
-                                      'column_order': st.session_state.get('manual_column_order', [])})
-        if st.session_state.manual_columns:
-            st.markdown('**Arrange columns** (left to right in the quotation table)')
-            names = {'sr': 'Sr. No.', 'description': 'Description', 'amount': 'Amount'} | {
-                c['id']: (c['name'].strip() or 'New column') for c in st.session_state.manual_columns}
-            for position, key in enumerate(current_order):
-                label, up, down = st.columns([4, 1, 1])
-                label.markdown(f'{position + 1}. {escape(names[key])}')
-                if key == 'sr':
-                    continue  # Sr. No. always stays first
+        # The full order (Amount kept in place even while it is switched off), shown without Amount when off
+        full_order = column_order({'columns': st.session_state.manual_columns,
+                                   'column_order': st.session_state.get('manual_column_order', [])})
+        current_order = [key for key in full_order if amount_on or key != 'amount']
+        # Every column's alignment, kept while a column is hidden (Amount switched off)
+        alignments = st.session_state.setdefault('manual_alignments', {})
+        st.markdown('**Arrange and align columns** (left to right in the quotation table)')
+        names = {'sr': 'Sr. No.', 'description': 'Description', 'amount': 'Amount'} | {
+            c['id']: (c['name'].strip() or 'New column') for c in st.session_state.manual_columns}
+        labels = ALIGNMENT_LABELS | {'auto': 'Auto'}
+        for position, key in enumerate(current_order):
+            label, aligned, up, down = st.columns([3, 2, 1, 1])
+            label.markdown(f'{position + 1}. {escape(names[key])}')
+            # Custom columns start on Auto: numbers centred, text left, as before
+            choices = list(ALIGNMENT_LABELS) if default_alignment(key) else ['auto'] + list(ALIGNMENT_LABELS)
+            st.session_state.setdefault('align_'+key, alignments.get(key) or default_alignment(key) or 'auto')
+            if st.session_state['align_'+key] not in choices:
+                st.session_state['align_'+key] = choices[0]
+            alignments[key] = aligned.selectbox('Align '+names[key], choices, key='align_'+key,
+                format_func=labels.get, label_visibility='collapsed', help='How the text in this column lines up')
+            if key == 'sr':
+                continue  # Sr. No. always stays first
+            if len(current_order) > 2:
                 if up.button('↑', key='column_up_'+key, disabled=position <= 1, help='Move left'):
                     current_order[position - 1], current_order[position] = current_order[position], current_order[position - 1]
-                    st.session_state.manual_column_order = current_order
+                    st.session_state.manual_column_order = current_order + [k for k in full_order if k not in current_order]
                     st.rerun()
                 if down.button('↓', key='column_down_'+key, disabled=position == len(current_order) - 1, help='Move right'):
                     current_order[position + 1], current_order[position] = current_order[position], current_order[position + 1]
-                    st.session_state.manual_column_order = current_order
+                    st.session_state.manual_column_order = current_order + [k for k in full_order if k not in current_order]
                     st.rerun()
-        st.session_state.manual_column_order = current_order
+        # Keep Amount's place in the saved order while it is switched off
+        st.session_state.manual_column_order = full_order if not amount_on else current_order
         rows = st.session_state.manual_rows
         for i, row in enumerate(rows, 1):
             st.markdown(f'**Sr. No. {i}**')
             row['description'] = st.text_area('Description', key='description_'+row['id'])
-            row['amount'] = st.text_input('Amount', key='amount_'+row['id'], placeholder='180000')
-            if row['amount'].strip():
+            if amount_on:
+                # Streamlit forgets a hidden input's value: bring back what was typed before Amount was switched off
+                if 'amount_'+row['id'] not in st.session_state:
+                    st.session_state['amount_'+row['id']] = row.get('amount', '')
+                row['amount'] = st.text_input('Amount (optional)', key='amount_'+row['id'], placeholder='180000')
+            if amount_on and row['amount'].strip():
                 try:
                     numeric, words = amount_display(row['amount'])
                     st.caption(numeric+' '+words)
@@ -281,7 +315,8 @@ def render(actor=None, bundle=None):
         signatory_email = st.text_input('Signatory Email', key='manual_signatory_email')
         data = dict(signatory_name=signatory_name, signatory_email=signatory_email, format_version=3, number=number, date=quotation_date, client=client, address=address, site=site,
                     attention=attention, include_site=include_site, include_attention=include_attention, plant=plant, rows=rows, columns=st.session_state.manual_columns,
-                    column_order=list(st.session_state.manual_column_order), terms=terms)
+                    column_order=list(st.session_state.manual_column_order), terms=terms,
+                    include_amount=amount_on, alignments=dict(alignments))
         digest = sha256(repr(data).encode()).hexdigest()
         if st.session_state.get('manual_output_digest') != digest:
             for key in ['manual_docx', 'manual_pdf']:
