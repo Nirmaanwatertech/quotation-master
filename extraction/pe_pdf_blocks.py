@@ -96,13 +96,25 @@ def _ruled_tables(image):
             if not lines or y-lines[-1]>3:lines.append(y)
         if len(lines)<3:continue
         top,bottom=lines[0],lines[-1]
+        row_height=statistics.median(b-a for a,b in zip(lines,lines[1:]))
         columns=[]
         for x in range(max(0,left-4),min(width,right+5)):
-            ink=sum(pixels[x,y]<120 for y in range(top,bottom+1))
-            if ink>=(bottom-top)*.7:
+            longest=run=0
+            for y in range(top,bottom+1):
+                run=run+1 if pixels[x,y]<120 else 0
+                longest=max(longest,run)
+            # Internal dividers can stop at merged titles and total/footer cells.
+            if longest>=min((bottom-top)*.7,row_height*1.8):
                 if not columns or x-columns[-1]>3:columns.append(x)
         if len(columns)<2:continue
-        result.append({'x':[x/factor for x in columns],'y':[y/factor for y in lines]})
+        xs=[x/factor for x in columns];ys=[y/factor for y in lines]
+        boundaries=[]
+        for row_top,row_bottom in zip(lines,lines[1:]):
+            boundaries.append([index for index,x in enumerate(columns)
+                               if index in {0,len(columns)-1} or
+                               sum(pixels[x,y]<120 for y in range(row_top+2,row_bottom-1))
+                               >=max(1,row_bottom-row_top-3)*.6])
+        result.append({'x':xs,'y':ys,'boundaries':boundaries})
     # Duplicate edges from thick lines can produce overlapping candidates.
     distinct=[]
     for candidate in sorted(result,key=lambda t:len(t['x'])*len(t['y']),reverse=True):
@@ -130,13 +142,25 @@ def read_ocr_blocks(image_bytes, *, page_number=1, coordinate_scale=1):
         xs,ys=grid['x'],grid['y'];rows=[];logical=[]
         for ri,(top,bottom) in enumerate(zip(ys,ys[1:])):
             cells=[];logical.append([])
-            for ci,(left,right) in enumerate(zip(xs,xs[1:])):
+            boundaries=grid.get('boundaries',[list(range(len(xs)))]*(len(ys)-1))[ri]
+            for ci,end in zip(boundaries,boundaries[1:]):
+                left,right=xs[ci],xs[end]
                 matched=[(i,w) for i,w in enumerate(words) if _inside(w['bbox'],[left,top,right,bottom])]
                 covered.update(i for i,_ in matched)
                 matched.sort(key=lambda pair:(round(pair[1]['bbox'][1]/8),pair[1]['bbox'][0]))
                 text=' '.join(w['text'] for _,w in matched)
-                cells.append({'row':ri,'column':ci,'rowspan':1,'colspan':1,'text':text,'paragraphs':[{'text':text,'runs':[]}],'vmerge':None,'tables':[]})
-                logical[-1].append({'origin_row':ri,'origin_column':ci,'merged':False})
+                if not text:
+                    # Sparse-page OCR can omit isolated quantities (especially 0/1).
+                    # Retry visible cell content without the surrounding grid lines.
+                    inset=max(2,image.width/1000*2)
+                    crop_box=(int(left+inset),int(top+inset),int(right-inset),int(bottom-inset))
+                    if crop_box[2]>crop_box[0] and crop_box[3]>crop_box[1]:
+                        crop=image.crop(crop_box)
+                        histogram=crop.convert('L').histogram()
+                        if sum(histogram[:120])>=max(5,crop.width*crop.height*.002):
+                            text=pytesseract.image_to_string(crop,config='--psm 6',timeout=8).strip()
+                cells.append({'row':ri,'column':ci,'rowspan':1,'colspan':end-ci,'text':text,'paragraphs':[{'text':text,'runs':[]}],'vmerge':None,'tables':[]})
+                logical[-1].extend({'origin_row':ri,'origin_column':ci,'merged':column!=ci} for column in range(ci,end))
             rows.append({'cells':cells,'repeat_header':False})
         bbox=[xs[0],ys[0],xs[-1],ys[-1]]
         tables.append({'kind':'table','text':'\n'.join('\t'.join(c['text'] for c in r['cells']) for r in rows),

@@ -181,6 +181,10 @@ export default function NewQuotation() {
                         <div className="small muted" style={{ marginTop: 8 }}>
                           PDF, DOCX, PNG or JPG · up to 25 MB
                         </div>
+                        <p className="small muted">
+                          Component lists, plant specification tables and itemised vendor quotations are supported.
+                          Review scanned values before use. Enter your selling prices separately.
+                        </p>
                       </>
                     )}
                   </div>

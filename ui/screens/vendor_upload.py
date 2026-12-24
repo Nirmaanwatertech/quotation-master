@@ -28,7 +28,9 @@ def render(user: User) -> None:
     st.info(
         "Supported formats: **PDF, DOCX, PNG, JPG, JPEG**. "
         "Word files are read directly, including formatting and complete table cells. "
-        "You will see the original vendor pages and source blocks; OCR is used only for scanned pages/images."
+        "Component lists, plant specification tables and itemised quotations are supported. "
+        "You will see the original vendor pages and source blocks; OCR is used only for scanned pages/images. "
+        "Mixed component/price tables include a technical copy for selection. Enter your selling prices separately."
     )
 
     uploaded_file = st.file_uploader(

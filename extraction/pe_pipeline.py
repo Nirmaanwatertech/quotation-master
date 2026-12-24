@@ -6,6 +6,7 @@ from pathlib import Path
 from extraction.file_validation import validate_vendor_file
 from extraction.pe_docx_blocks import read_docx_blocks
 from extraction.pe_pdf_blocks import read_pdf_blocks, read_ocr_blocks
+from extraction.pe_component_tables import prepare_component_tables
 from services.pe_vendor_blocks import classify_blocks
 from storage.uploads import save_vendor_file
 from storage.local import default_storage
@@ -40,7 +41,10 @@ def run_extraction_pipeline(filename,file_bytes):
                 block.update(order=index,id='b-'+hashlib.sha256(f'{index}:{block.get("text")}'.encode()).hexdigest()[:16])
             parsed={'blocks':blocks,'assets':{}};method='ocr_image'
         if not parsed['blocks']:warnings.append('No source blocks were extracted. The original file is retained; verify the scan or try a readable DOCX/PDF.')
-        blocks=classify_blocks(parsed['blocks'])
+        prepared=prepare_component_tables(parsed['blocks'])
+        if any(b.get('technical_projection') for b in prepared):
+            warnings.append('Component tables with vendor pricing include a selectable technical copy. The complete source table is retained and locked; enter your selling prices separately.')
+        blocks=classify_blocks(prepared)
         pages=[]
         for page in visual['pages']:
             path=default_storage.save(prefix+f'/page-{page["page"]}.png',page['bytes'])

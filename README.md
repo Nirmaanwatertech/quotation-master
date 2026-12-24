@@ -183,6 +183,8 @@ Commercial focuses on pricing and commercial terms. Miscellaneous supports its o
 
 Only selected vendor content is included in the technical portion. Review extraction results, especially scanned documents, before saving. AI suggestions do not apply automatically; manual editing remains available if AI is unavailable.
 
+Vendor uploads accept PDF, DOCX, PNG, JPG and JPEG files, including component lists with description/model/make/brand/quantity columns and itemised quotations with unit prices. When a recognised component table also contains prices, totals or GST, the preview retains the complete locked source table and offers a selectable **Technical components** copy with the pricing columns and commercial footer removed. Blank continuation descriptions, repeated serial numbers and zero quantities are retained as supplied. Enter selling prices separately. Scanned tables use OCR; inspect each value against the original page before selection.
+
 ### Quotation numbering
 
 Use the reference format **`NWTS/FY/Serial No.`**, for example `NWTS/26_27/005`. The company SOP requires allocating the number from the Quotation Master Excel file and announcing it in the WhatsApp team group before use. These are manual steps; the app does not post WhatsApp announcements.

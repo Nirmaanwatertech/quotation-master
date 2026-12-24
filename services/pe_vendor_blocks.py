@@ -6,6 +6,7 @@ _REFERENCE=re.compile(r'\b(?:quotation|quote|offer|proposal|reference|ref\.?|doc
 _COMMERCIAL=re.compile(r'^(?:\d+[.)\]]\s*)?(?:price(?:s|\s*list)?\s*[:]?|commercial\s+terms|payment\s+terms|terms\s*(?:and|&)\s*conditions|tax(?:es)?\s*:|freight\s*:|transportation\s*(?:/freight)?\s*:|validity\s*:|delivery\s*:|packaging\s+and\s+forwarding\s*:|insurance[, ]|warranty(?:\s+of\s+equipment)?\s*:|force\s+majeure|arbitration)',re.I)
 _LEGAL=re.compile(r'\b(?:terms\s*(?:and|&)\s*conditions|warranty|force\s+majeure|arbitration|consequential\s+damages|warehousing\s+charges)\b',re.I)
 _PRICE_HEADER=re.compile(r'\b(?:prices?|amount|unit\s+rate|cost|subtotal|grand\s+total|currency)\b',re.I)
+_PRICE_FOOTER=re.compile(r'^\s*[*:–-]*\s*(?:total(?:\s+amount)?(?=\s*(?:[:₹\d+]|$))|grand\s+total\b|sub\s*total\b|[cis]?gst\b|(?:[\d,]+(?:\.\d+)?\s*(?:\+|plus)\s*gst)\b)',re.I)
 _TITLE=re.compile(r'\b(?:techno[\s-]*commercial\s+(?:offer|proposal)|quotation|proposal\s+for|unpriced|offer\s+for)\b',re.I)
 
 
@@ -60,12 +61,16 @@ def classify_blocks(blocks):
         if signatory and block.get('region')=='body':reasons.append('Vendor signatory block')
         if block['kind']=='table':
             header=' '.join(c['text'] for r in block.get('rows',[])[:2] for c in r['cells'] if c.get('vmerge')!='continue')
-            if _PRICE_HEADER.search(header):
+            if block.get('contains_vendor_pricing') or _PRICE_HEADER.search(header) or any(
+                _PRICE_FOOTER.search(c['text']) for r in block.get('rows',[]) for c in r['cells']
+            ):
                 # A technical table containing a price in a later row is still a price table.
                 reasons.append('Vendor price table')
                 commercial=True
             elif commercial and not legal:
                 commercial=False
+        if _PRICE_FOOTER.search(text) and block['kind']!='table':
+            reasons.append('Vendor price / tax footer')
         if _COMMERCIAL.search(text) or (block['kind']=='heading' and _LEGAL.search(text)):
             commercial=True
             reasons.append('Vendor commercial terms')
@@ -107,5 +112,5 @@ def block_title(block):
     text=block.get('text','').strip().replace('\n',' ')
     if block['kind']=='image':return 'Image'
     if block['kind']=='spacer':return 'Page break'
-    if block['kind']=='table':return f"Table · {len(block.get('rows',[]))} rows × {block.get('column_count',0)} columns"
+    if block['kind']=='table':return f"{'Technical components' if block.get('technical_projection') else 'Table'} · {len(block.get('rows',[]))} rows × {block.get('column_count',0)} columns"
     return text[:90] or block['kind'].title()
