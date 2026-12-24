@@ -16,20 +16,26 @@ from ai.pe_report_client import complete
 
 def fields(snapshot):
     result=[]
-    def add(path,label):
+    def add(path,label,column=None):
         value=get(snapshot,path)
-        if isinstance(value,str) and value.strip() and re.search(r'[A-Za-z]',value):result.append({'id':str(len(result)),'path':path,'label':label,'text':value})
+        if isinstance(value,str) and value.strip() and re.search(r'[A-Za-z]',value):
+            entry={'id':str(len(result)),'path':path,'label':label,'text':value}
+            if column:entry['column']=column
+            result.append(entry)
     for key,label in [('subject','Subject'),('pe_greeting','Greeting'),('introduction','Cover passage')]:
         if key in snapshot:add([key],label)
     def blocks(items, path, label='Technical'):
         for i,block in enumerate(items):
             base=path+[i]
             if 'rows' in block:
+                headings,header_row=column_headings(block)
                 for ri,row in enumerate(block.get('rows',[])):
                     for ci,cell in enumerate(row['cells']):
                         if cell.get('vmerge')=='continue':continue
                         cp=base+['rows',ri,'cells',ci]
-                        add(cp+['text'],f'{label} table {i+1}, row {ri+1}, column {cell["column"]+1}')
+                        # The column heading tells the AI a cell is a brand, a model or an item name
+                        heading=headings.get(cell.get('column',ci)) if ri>header_row and (cell.get('colspan') or 1)==1 else None
+                        add(cp+['text'],f'{label} table {i+1}, row {ri+1}, column {cell["column"]+1}',heading)
                         if cell.get('tables'):blocks(cell['tables'], cp+['tables'], f'{label} table {i+1}, row {ri+1} nested')
             elif block.get('kind') in {'paragraph','heading','list'}:add(base+['text'],f'Technical block {i+1}')
     blocks(snapshot.get('pe_vendor_document',{}).get('picked_blocks',[]),['pe_vendor_document','picked_blocks'])
@@ -53,6 +59,17 @@ def fields(snapshot):
             for attr in (['description','item_name'] if key=='pricing_items' else ['title','text']):
                 if attr in row:add([key,i,attr],f'{key.replace("_"," ").title()} {i+1} · {attr}')
     return result
+
+
+def column_headings(block):
+    """({column: heading text}, header row index) of a table's column header row, or ({}, -1)."""
+    for index,row in enumerate(block.get('rows',[])[:4]):
+        cells=[c for c in row.get('cells',[]) if c.get('vmerge')!='continue']
+        named=[c for c in cells if re.search(r'[A-Za-z]',c.get('text','')) and (c.get('colspan') or 1)==1]
+        # A header names most of its columns; a title bar is one wide cell
+        if len(named)>=2 and len(named)>=0.6*len(cells):
+            return {c.get('column',0):' '.join(c['text'].split())[:60] for c in named},index
+    return {},-1
 
 
 def get(snapshot,path):
@@ -97,6 +114,28 @@ def clarification_items(snapshot):
     return result
 
 
+ITEM_COLUMN = re.compile(r'\b(?:items?|products?|d[ei]scription|particulars?|components?|equipment)\b', re.I)
+SHORTHAND = {
+    'HPP': 'High Pressure Pump', 'LPS': 'Low Pressure Switch', 'HPS': 'High Pressure Switch',
+    'SV': 'Solenoid Valve', 'TMF': 'Top Mount Filter Valve', 'SMF': 'Side Mount Filter Valve',
+    'MPV': 'Multiport Valve',
+}
+_SHORTHAND = re.compile(r'(?<![\w/-])(' + '|'.join(SHORTHAND) + r')(?![\w/-])')
+
+
+def expand_shorthand(text, column):
+    """Write standard equipment-list shorthand in full, in item columns only, in the cell's letter case."""
+    if not column or not ITEM_COLUMN.search(column) or re.search(r'\bmodel\b', column, re.I):
+        return text
+    upper = not re.search(r'[a-z]', text)
+    def full(words):
+        return words.upper() if upper else words
+    if re.fullmatch(r'\s*raw\s+water\s*', text, re.I):
+        pump = ' PUMP' if upper else ' Pump' if text.split()[-1].istitle() else ' pump'
+        return text.rstrip() + pump + text[len(text.rstrip()):]
+    return _SHORTHAND.sub(lambda match: full(SHORTHAND[match.group(1)]), text)
+
+
 def _passages(entries):
     for entry in entries:
         text = entry['text']
@@ -112,10 +151,10 @@ def _passages(entries):
                         stop = space + 1
                 original = text[start:stop]
                 if re.search(r'[A-Za-z]', original):
-                    corrected = tidy(correct_known_typos(original))
+                    corrected = tidy(correct_known_typos(expand_shorthand(original, entry.get('column'))))
                     yield {
                         'id': f"{entry['id']}.{index}.{part}",
-                        'entry': entry['id'], 'label': entry['label'],
+                        'entry': entry['id'], 'label': entry['label'], 'column': entry.get('column'),
                         'start': start, 'end': stop, 'text': corrected,
                         'hints': suspects(corrected),
                     }
@@ -143,6 +182,8 @@ def _check_batch(batch, prompt):
     inputs = []
     for passage in batch:
         item = {key: passage[key] for key in ('id', 'label', 'text')}
+        if passage.get('column'):
+            item['column'] = passage['column']
         if passage.get('hints'):
             item['possible_misspellings'] = passage['hints']
         inputs.append(item)
