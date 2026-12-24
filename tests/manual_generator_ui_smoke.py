@@ -12,7 +12,7 @@ assert app.error
 app.radio(key='manual_include_site').set_value('Yes').run()
 app.radio(key='manual_include_attention').set_value('Yes').run()
 fields = {'Client Name':'Demo Client','Client Address':'Demo Address','Site Name':'Demo Site',
-          'Attention Name':'Demo Contact','Product Name':'100 KLD RO Plant', 'Amount':'500000'}
+          'Attention Name':'Demo Contact','Product Name':'100 KLD RO Plant', 'Amount (optional)':'500000'}
 for label, value in fields.items():
     widgets = list(app.text_input) + list(app.text_area)
     next(w for w in widgets if w.label == label).set_value(value)

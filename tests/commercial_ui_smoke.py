@@ -22,7 +22,7 @@ app.session_state['user_id']=uid;app.session_state['page']='quotation_editor';ap
 app.run();assert not app.exception,app.exception
 assert app.radio(key='sidebar_navigation')
 assert next(w for w in app.text_input if w.label=='Client Name').value=='DEMO CUSTOMER'
-next(w for w in app.text_input if w.label=='Amount').set_value('500000')
+next(w for w in app.text_input if w.label=='Amount (optional)').set_value('500000')
 next(w for w in app.text_input if w.label=='Quotation Number').set_value('CUSTOM-REFERENCE-005')
 next(w for w in app.text_input if w.label=='Product Name').set_value('Updated Demo 130 KLD')
 next(w for w in app.text_area if w.label=='Description').set_value('Approved manual description')
@@ -61,10 +61,27 @@ assert not any(p.text.startswith('Kind Attn') for p in doc.paragraphs)
 assert export_quotation_docx(actor,q.id)['document_id']==result['document_id']
 next(b for b in app.button if b.label=='✏️ Edit Quotation').click().run()
 assert not app.exception,app.exception
-assert next(w for w in app.text_input if w.label=='Amount').value=='500000'
+assert next(w for w in app.text_input if w.label=='Amount (optional)').value=='500000'
 assert next(w for w in app.text_input if w.label=='Quantity').value=='One Set'
 dup,dup_rev=duplicate_quotation(actor,q.id,new_city='ahmedabad')
 assert dup_rev.get_snapshot()['manual_commercial']['number']==dup.quotation_number
+# Alignment chosen on screen is saved and used in the document; Amount can be switched off
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+app.selectbox(key='align_description').set_value('justify').run()
+app.checkbox(key='manual_include_amount').uncheck().run()
+assert not app.exception,app.exception
+assert not any(w.label=='Amount (optional)' for w in app.text_input)
+next(w for w in app.text_area if w.label=='Description').set_value('Description only')
+next(b for b in app.button if b.label=='Save Draft').click().run()
+assert not app.exception,app.exception
+payload=get_quotation_bundle(q.id,actor=actor)['snapshot']['manual_commercial']
+assert payload['include_amount'] is False and payload['alignments']['description']=='justify'
+table=Document(BytesIO(export_quotation_docx(actor,q.id)['bytes'])).tables[1]
+assert [c.text for c in table.rows[0].cells]==['Sr. No.','Description','Quantity']
+assert table.cell(1,1).text=='Description only'
+assert table.cell(1,1).paragraphs[0].alignment==WD_ALIGN_PARAGRAPH.JUSTIFY
+app.checkbox(key='manual_include_amount').check().run()
+assert next(w for w in app.text_input if w.label=='Amount (optional)').value=='500000'
 app.session_state['edit_quotation_id']=dup.id
 if 'edit_revision_number' in app.session_state:
     del app.session_state['edit_revision_number']

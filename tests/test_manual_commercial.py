@@ -250,3 +250,69 @@ def test_table_headers_have_grey_background_and_rows_do_not():
     for table in document.tables[1:3]:
         assert [fill(cell) for cell in table.rows[0].cells] == ['BFBFBF'] * len(table.columns)
         assert all(fill(cell) in (None, 'auto', 'FFFFFF') for row in table.rows[1:] for cell in row.cells)
+
+
+def test_amount_is_optional_per_row():
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    payload = data()
+    payload['rows'].append({'description': 'Spares as required', 'amount': '', 'custom': {}})
+    validate(payload)
+    table = Document(BytesIO(generate(payload))).tables[1]
+    assert table.cell(1, 2).text == '₹ 1,80,000/-\n(Rupees One Lakh Eighty Thousand Only)'
+    assert table.cell(2, 1).text == 'Spares as required'
+    assert table.cell(2, 2).text == ''
+
+
+def test_amount_column_can_be_left_out():
+    payload = data()
+    payload['include_amount'] = False
+    payload['rows'] = [{'description': 'Supply of RO plant', 'amount': 'not checked', 'custom': {}},
+                       {'description': 'Installation', 'amount': '', 'custom': {}}]
+    validate(payload)
+    table = Document(BytesIO(generate(payload))).tables[1]
+    assert len(table.columns) == 2
+    assert [c.text for c in table.rows[0].cells] == ['Sr. No.', 'Description']
+    assert [c.text for c in table.rows[2].cells] == ['2', 'Installation']
+
+
+def test_amount_left_out_with_custom_column():
+    payload = data()
+    payload['include_amount'] = False
+    payload['columns'] = [{'id': 'qty', 'name': 'Quantity'}]
+    payload['rows'][0]['custom'] = {'qty': '2 Nos.'}
+    table = Document(BytesIO(generate(payload))).tables[1]
+    assert [c.text for c in table.rows[0].cells] == ['Sr. No.', 'Description', 'Quantity']
+    assert table.cell(1, 2).text == '2 Nos.'
+    widths = [c.width for c in table.columns]
+    assert widths[1] > widths[2] > widths[0]
+
+
+def test_each_column_can_be_aligned():
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    payload = data()
+    payload['columns'] = [{'id': 'qty', 'name': 'Quantity'}]
+    payload['rows'][0]['custom'] = {'qty': 'Two'}
+    payload['alignments'] = {'sr': 'left', 'description': 'justify', 'amount': 'right', 'qty': 'center'}
+    table = Document(BytesIO(generate(payload))).tables[1]
+    row = table.rows[1].cells
+    assert row[0].paragraphs[0].alignment == WD_ALIGN_PARAGRAPH.LEFT
+    assert row[1].paragraphs[0].alignment == WD_ALIGN_PARAGRAPH.JUSTIFY
+    assert all(p.alignment == WD_ALIGN_PARAGRAPH.RIGHT for p in row[2].paragraphs)
+    assert row[3].paragraphs[0].alignment == WD_ALIGN_PARAGRAPH.CENTER
+    # Headings stay centred
+    assert all(c.paragraphs[0].alignment == WD_ALIGN_PARAGRAPH.CENTER for c in table.rows[0].cells)
+
+
+def test_unknown_alignment_falls_back_to_default():
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    payload = data()
+    payload['alignments'] = {'description': 'sideways'}
+    table = Document(BytesIO(generate(payload))).tables[1]
+    assert table.cell(1, 1).paragraphs[0].alignment == WD_ALIGN_PARAGRAPH.LEFT
+
+
+def test_entered_amount_must_still_be_a_number():
+    payload = data()
+    payload['rows'][0]['amount'] = '1.8 lakh'
+    with pytest.raises(ValueError):
+        validate(payload)
