@@ -143,7 +143,8 @@ def render(user: User) -> None:
                         st.session_state["history_delete_pending"] = (r["id"], r["version"])
                 pending = st.session_state.get("history_delete_pending")
                 if pending and pending[0] == r["id"]:
-                    st.warning(f"Permanently delete {r['quotation_number']} and all its revisions? This cannot be undone in the app.")
+                    st.warning(f"Permanently delete {r['quotation_number']} and all its revisions? This cannot be undone in the app. "
+                               f"Its number {r['quotation_number']} becomes free to use again.")
                     confirm, cancel = st.columns(2)
                     if confirm.button("Delete permanently", key=f"hist_delete_confirm_{r['id']}", type="primary"):
                         try:
@@ -152,7 +153,7 @@ def render(user: User) -> None:
                             st.error(str(exc))
                         else:
                             st.session_state.pop("history_delete_pending", None)
-                            st.session_state["history_delete_success"] = f"Deleted {r['quotation_number']}."
+                            st.session_state["history_delete_success"] = f"Deleted {r['quotation_number']}. The number can now be used again."
                             st.rerun()
                     if cancel.button("Cancel", key=f"hist_delete_cancel_{r['id']}"):
                         st.session_state.pop("history_delete_pending", None)

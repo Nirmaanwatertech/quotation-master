@@ -22,6 +22,10 @@ app.session_state['user_id']=uid;app.session_state['page']='quotation_editor';ap
 app.run();assert not app.exception,app.exception
 assert app.radio(key='sidebar_navigation')
 assert next(w for w in app.text_input if w.label=='Client Name').value=='DEMO CUSTOMER'
+# A new Commercial quotation starts without the Amount column; it can still be switched on
+assert app.checkbox(key='manual_include_amount').value is False
+assert not any(w.label=='Amount (optional)' for w in app.text_input)
+app.checkbox(key='manual_include_amount').check().run()
 next(w for w in app.text_input if w.label=='Amount (optional)').set_value('500000')
 next(w for w in app.text_input if w.label=='Quotation Number').set_value('CUSTOM-REFERENCE-005')
 next(w for w in app.text_input if w.label=='Product Name').set_value('Updated Demo 130 KLD')
@@ -90,6 +94,25 @@ assert next(w for w in app.text_input if w.label=='Quotation Number').value==dup
 next(b for b in app.button if b.label=='Generate DOCX').click().run()
 assert not app.exception,app.exception
 assert app.session_state['manual_docx']
+# The AI check reads the whole Commercial quotation and never changes the draft
+import json
+import ai.quotation_analysis as analysis
+seen={}
+class FakeAI:
+    is_available=True
+    model='test'
+    def chat_completion(self,messages,**kwargs):
+        seen['content']=messages[1]['content']
+        return True,json.dumps({'score':9,'critical_warnings':[],'technical_suggestions':[],'commercial_suggestions':[],
+                                'language_suggestions':['Description: Descripton → Description']}),None
+analysis.default_ai_client=FakeAI()
+before=get_quotation_bundle(dup.id,actor=actor)['quotation'].version
+next(b for b in app.button if b.label=='Check Quotation with AI').click().run()
+assert not app.exception,app.exception
+assert 'Approved manual description' in seen['content'] and 'One Set' in seen['content']
+assert any('Descripton' in m.value for m in app.markdown)
+assert get_quotation_bundle(dup.id,actor=actor)['quotation'].version==before
+print('PASS: commercial AI check')
 app.radio(key='sidebar_navigation').set_value('quotation_history').run()
 assert not app.exception,app.exception
 assert app.session_state['page']=='quotation_history'

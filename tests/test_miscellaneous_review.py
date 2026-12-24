@@ -61,11 +61,42 @@ def test_miscellaneous_audit_uses_strict_schema_and_sufficient_budget(monkeypatc
     fmt = seen['response_format']
     assert fmt['type'] == 'json_schema' and fmt['json_schema']['strict']
     assert set(fmt['json_schema']['schema']['required']) == {'score', 'critical_warnings', 'technical_suggestions', 'commercial_suggestions', 'language_suggestions'}
+    # Commercial quotations get the same full proofread
     quotation.quotation_format = 'commercial'
+    seen.clear()
+    quotation_analysis.analyze_quotation_content({'quotation': quotation, 'snapshot': {}})
+    assert seen['max_tokens'] == 6000 and seen['response_format']['type'] == 'json_schema'
+    quotation.quotation_format = 'plant_equipment_other'
     seen.clear()
     quotation_analysis.analyze_quotation_content({'quotation': quotation, 'snapshot': {}})
     assert seen['response_format'] == {'type': 'json_object'}
     assert 'reasoning_effort' not in seen and 'max_tokens' not in seen
+
+
+def test_commercial_check_reads_the_table_as_the_client_sees_it(monkeypatch):
+    seen = {}
+    class Client:
+        is_available = True
+        def chat_completion(self, messages, **kwargs):
+            seen['messages'] = messages
+            return True, json.dumps({'language_suggestions': ['Row 1: Supplly → Supply'], 'score': 8,
+                                     'critical_warnings': [], 'technical_suggestions': [], 'commercial_suggestions': []}), None
+    monkeypatch.setattr(quotation_analysis, 'default_ai_client', Client())
+    manual = {'number': 'NWTS/26_27/005', 'date': '2026-10-06', 'client': 'Demo Client', 'plant': 'Softener',
+              'rows': [{'id': 'r1', 'description': 'Supplly of softener', 'amount': '99999', 'custom': {'c1': 'One Set'}}],
+              'columns': [{'id': 'c1', 'name': 'Quantity'}], 'column_order': ['sr', 'description', 'amount', 'c1'],
+              'include_amount': False, 'terms': [{'title': 'Delivery', 'text': 'Within 4 weeks'}]}
+    original = deepcopy(manual)
+    q = SimpleNamespace(quotation_number=manual['number'], quotation_format='commercial', city='mumbai')
+    result = quotation_analysis.analyze_quotation_content({'quotation': q, 'snapshot': {'manual_commercial': manual}})
+    assert result['success'] and result['language_suggestions'] == ['Row 1: Supplly → Supply']
+    content = seen['messages'][1]['content']
+    data = json.loads(content.split('Quotation Data:\n', 1)[1])['commercial_quotation']
+    assert data['price_table_columns'] == ['Sr. No.', 'Description', 'Quantity']
+    assert data['price_table_rows'] == [{'Sr. No.': '1', 'Description': 'Supplly of softener', 'Quantity': 'One Set'}]
+    assert '99999' not in content and 'Within 4 weeks' in content and 'Demo Client' in content
+    assert 'deliberately have no Amount column' in seen['messages'][0]['content']
+    assert manual == original
 
 
 def test_invalid_key_error_explains_active_config_without_leaking_credentials(monkeypatch):
