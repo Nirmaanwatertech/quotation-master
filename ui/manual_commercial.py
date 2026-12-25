@@ -460,7 +460,6 @@ def render_ai_check(bundle, data, digest):
     if not result.get('success'):
         st.info(result.get('message', 'AI check unavailable.'))
         return
-    st.metric('Overall Quotation Quality', f"{result['score']}/10")
     for key, title in [('language_suggestions', 'Spelling, grammar and wording corrections'),
                        ('critical_warnings', 'Issues to review'),
                        ('technical_suggestions', 'Content suggestions'),
