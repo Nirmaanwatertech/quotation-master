@@ -424,11 +424,19 @@ def render(actor=None, bundle=None):
 
 
 def render_ai_check(bundle, data, digest):
-    """Proofread the Commercial quotation with AI; suggestions never change the draft."""
+    """Review wording and let the author explicitly apply selected corrections."""
     st.subheader('AI Quotation Check')
     st.caption('Check spelling, grammar and wording in the client details, price table and terms, plus missing '
-               'or unclear details. Suggestions do not change your draft.')
+               'or unclear details. Review the corrections, then apply the ones you want.')
+    if message := st.session_state.pop('manual_ai_apply_message', None):
+        st.success(message)
+    if message := st.session_state.pop('manual_ai_apply_error', None):
+        st.warning(message)
+    fields = commercial_ai_fields(data)
     if st.button('Check Quotation with AI', key='manual_ai_check'):
+        for key in list(st.session_state):
+            if key.startswith('manual_ai_select_'):
+                st.session_state.pop(key)
         from types import SimpleNamespace
         from ai.quotation_analysis import analyze_quotation_content
         payload = copy.deepcopy(data)
@@ -437,9 +445,11 @@ def render_ai_check(bundle, data, digest):
         quotation = bundle['quotation'] if bundle else None
         review = {'quotation': SimpleNamespace(
             quotation_number=data.get('number', ''), quotation_format='commercial',
-            city=getattr(quotation, 'city', '')), 'snapshot': {'manual_commercial': payload}, 'items': []}
+            city=getattr(quotation, 'city', '')), 'snapshot': {'manual_commercial': payload}, 'items': [],
+            'editable_language_fields': fields}
         with st.spinner('Checking the complete quotation...'):
             st.session_state['manual_ai_review'] = (digest, analyze_quotation_content(review))
+        st.session_state['manual_ai_source'] = commercial_ai_source_state(fields)
     saved = st.session_state.get('manual_ai_review')
     if not saved:
         return
@@ -461,6 +471,81 @@ def render_ai_check(bundle, data, digest):
             st.write('• ' + finding)
         if not findings:
             st.caption('No issues reported in this category.')
+
+    # Validate again before rendering so only edits for this exact form can be applied.
+    from services.commercial_ai_changes import validate_language_edits
+    changes = validate_language_edits(fields, result.get('language_edits'))
+    st.markdown('**Apply wording corrections**')
+    st.caption('Prices, quotation numbers, dates, client names and contact details are not edited. '
+               'Content and commercial concerns remain suggestions for manual review.')
+    if not changes:
+        st.info('No applicable wording corrections. Review the findings above and edit other details manually.')
+        return
+    for index, change in enumerate(changes):
+        st.checkbox(change['label'], value=True, key=f'manual_ai_select_{index}')
+        before, after = st.columns(2)
+        before.text('Current wording')
+        before.text(change['original'])
+        after.text('Suggested wording')
+        after.text(change['corrected'])
+        if change['reason']:
+            st.caption(change['reason'])
+    st.button('Apply Selected Changes', key='manual_ai_apply', type='primary',
+              on_click=apply_commercial_ai_changes, args=(changes, st.session_state.get('manual_ai_source', {})))
+    st.caption('Applying updates the form and preview. Use Save Draft to keep the changes.')
+
+
+def commercial_ai_fields(data):
+    """Map editable authored text to its existing form widget; never expose price/identity targets."""
+    fields = {}
+    def add(key, label, value):
+        if isinstance(value, str) and value.strip():
+            fields[key] = {'label': label, 'text': value}
+    add('manual_plant', 'Product name', data.get('plant'))
+    for column in data.get('columns', []):
+        add('column_'+column['id'], 'Column: '+column['name'], column['name'])
+    for index, row in enumerate(data.get('rows', []), 1):
+        add('description_'+row['id'], f'Row {index}: Description', row['description'])
+        for column in data.get('columns', []):
+            add(row['id']+column['id'], f"Row {index}: {column['name']}", row['custom'].get(column['id']))
+    # Standard terms appear first, followed by custom terms in the form's order.
+    custom = st.session_state.get('manual_custom_terms', [])
+    standard_count = len(data.get('terms', [])) - len(custom)
+    for index, term in enumerate(data.get('terms', [])):
+        if index < standard_count:
+            add('details_'+term['title'], term['title'], term['text'])
+        else:
+            identifier = custom[index-standard_count]['id']
+            add('term_name_'+identifier, 'Custom term title', term['title'])
+            add('term_text_'+identifier, term['title'] or 'Custom term details', term['text'])
+    return fields
+
+
+def commercial_ai_source_state(fields):
+    """Capture form values to reject a review if any source input changes before Apply."""
+    prefixes = ('column_', 'align_', 'description_', 'amount_', 'include_', 'option_',
+                'details_', 'term_name_', 'term_text_')
+    return {key: copy.deepcopy(st.session_state[key]) for key in st.session_state
+            if key in fields or key.startswith(prefixes) or (
+                key.startswith('manual_') and not key.startswith(('manual_ai_', 'manual_output', 'manual_docx', 'manual_pdf')))}
+
+
+def apply_commercial_ai_changes(changes, source):
+    """Streamlit callback: update widgets before rendering them again, or leave all untouched."""
+    selected = [change for index, change in enumerate(changes)
+                if st.session_state.get(f'manual_ai_select_{index}', False)]
+    if not selected:
+        st.session_state['manual_ai_apply_error'] = 'Select at least one correction to apply.'
+        return
+    if not source or any(key not in st.session_state or st.session_state[key] != value
+                         for key, value in source.items()):
+        st.session_state['manual_ai_apply_error'] = 'The quotation has changed. Run the AI check again before applying corrections.'
+        return
+    for change in selected:
+        st.session_state[change['field']] = change['corrected']
+    for key in ('manual_ai_review', 'manual_ai_source', 'manual_docx', 'manual_pdf', 'manual_output_digest'):
+        st.session_state.pop(key, None)
+    st.session_state['manual_ai_apply_message'] = f'Applied {len(selected)} wording correction(s). Save Draft to keep the changes.'
 
 
 def live_pdf_preview(data, template_path, seal_path):
