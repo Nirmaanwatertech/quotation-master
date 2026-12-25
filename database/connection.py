@@ -10,6 +10,18 @@ from config.settings import DATABASE_URL
 _engine: Engine | None = None
 
 
+def database_is_temporary(database_url: str = DATABASE_URL, base_dir=None) -> bool:
+    """True when the app runs on Streamlit Cloud but saves to a file inside its own server.
+
+    Streamlit Cloud places the app under /mount/src and throws that server away whenever the
+    app restarts, sleeps or is updated, so a SQLite file there loses every quotation. The
+    company Neon database (DATABASE_URL in the app's Streamlit secrets) keeps them.
+    """
+    from config.settings import BASE_DIR
+    folder = str(base_dir if base_dir is not None else BASE_DIR)
+    return folder.startswith("/mount/src") and database_url.startswith("sqlite")
+
+
 def get_engine() -> Engine:
     global _engine
     if _engine is None:
