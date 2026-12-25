@@ -171,6 +171,12 @@ Never commit the secrets file or paste the key into chat.
 
 Commercial focuses on pricing and commercial terms. Miscellaneous supports its own content and image blocks.
 
+In Commercial, **Check Quotation with AI** shows review findings and field-specific wording
+corrections. Compare the current and suggested wording, select the corrections you want,
+then click **Apply Selected Changes**. The form and live preview update; click **Save Draft**
+to save them. Prices, quotation numbers, dates, client names and contact details remain
+manual inputs. A changed quotation requires a fresh AI check before corrections can be applied.
+
 ### Plant & Equipment
 
 1. Create a Plant & Equipment quotation and upload the vendor document.

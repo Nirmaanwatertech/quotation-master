@@ -121,6 +121,21 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
         )
         language_instruction = "'language_suggestions' (list of strings: location, original → correction, reason).\n"
 
+    editable_fields = bundle.get('editable_language_fields') if manual_format == 'commercial' else None
+    if editable_fields:
+        quotation_summary['editable_language_fields'] = editable_fields
+        sys_prompt += (
+            "\nAlso return language_edits: an array of objects with field, original, corrected, reason "
+            "(all strings). Use ONLY field IDs from editable_language_fields. original must exactly "
+            "match that field's complete text; corrected must contain the complete corrected field. "
+            "Propose at most one correction per field. Make minimal spelling, punctuation and grammar "
+            "corrections only. Preserve line breaks, all factual details, brands, models, quantities, "
+            "units, prices, scope, exclusions, legal obligations and standard commercial clauses. "
+            "Never turn risk/content suggestions into edits, invent missing information or change "
+            "correct text for style. Return [] when no safe wording correction is needed."
+        )
+        language_instruction += "'language_edits' (array of field-specific correction objects).\n"
+
     messages = [
         {"role": "system", "content": sys_prompt},
         {
@@ -144,6 +159,11 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
             for key in ("critical_warnings", "technical_suggestions", "commercial_suggestions"):
                 properties[key] = {"type": "array", "items": {"type": "string"}}
             properties["language_suggestions"] = {"type": "array", "items": {"type": "string"}}
+            if editable_fields:
+                properties['language_edits'] = {'type': 'array', 'items': {
+                    'type': 'object', 'properties': {key: {'type': 'string'}
+                        for key in ('field', 'original', 'corrected', 'reason')},
+                    'required': ['field', 'original', 'corrected', 'reason'], 'additionalProperties': False}}
             request_options["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {"name": "quotation_review", "strict": True,
@@ -164,10 +184,12 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
             if getattr(default_ai_client, "model", "") == "openai/gpt-oss-20b":
                 fallback["model"] = "openai/gpt-oss-120b"
             retry_messages = messages + [{"role": "user", "content": (
-                "Return ONLY one complete JSON object with all five required keys: score, "
+                "Return ONLY one complete JSON object with the required review keys: score, "
                 "critical_warnings, technical_suggestions, commercial_suggestions, language_suggestions. "
-                "score must be 1 to 10; all other fields must be arrays of strings. "
+                "score must be 1 to 10; the four findings fields must be arrays of strings. "
                 "Use [] when no findings exist. Do not omit any field or add Markdown fences."
+                + (" Also include language_edits with field, original, corrected and reason strings per edit."
+                   if editable_fields else "")
             )}]
             success, content, detail = default_ai_client.chat_completion(retry_messages, **fallback)
     if not success:
@@ -203,6 +225,9 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
         }
         if manual_format:
             result["language_suggestions"] = data["language_suggestions"]
+        if editable_fields:
+            from services.commercial_ai_changes import validate_language_edits
+            result['language_edits'] = validate_language_edits(editable_fields, data.get('language_edits'))
         return result
     except Exception:
         return {"success": False, "score": 0, "critical_warnings": [],
