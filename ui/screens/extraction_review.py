@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from services.names import company_name, person_name
 from typing import Any
 
 import streamlit as st
@@ -58,8 +59,8 @@ def render(user: User) -> None:
         c_cust = ext_data.get("customer", {})
         col1, col2 = st.columns(2)
         with col1:
-            c_name = st.text_input("Company Name", value=c_cust.get("company_name", ""), key="rev_c_name")
-            c_contact = st.text_input("Contact Person", value=c_cust.get("contact_person", ""), key="rev_c_contact")
+            c_name = company_name(st.text_input("Company Name", value=c_cust.get("company_name", ""), key="rev_c_name"))
+            c_contact = person_name(st.text_input("Contact Person", value=c_cust.get("contact_person", ""), key="rev_c_contact"))
             c_email = st.text_input("Email", value=c_cust.get("email", ""), key="rev_c_email")
         with col2:
             c_phone = st.text_input("Phone", value=c_cust.get("phone", ""), key="rev_c_phone")

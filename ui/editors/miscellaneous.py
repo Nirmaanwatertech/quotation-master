@@ -1,5 +1,6 @@
 """Miscellaneous Quotation Editor: Fixed Zone A + Flexible Zone B + Fixed Zone C."""
 from __future__ import annotations
+from services.names import company_name, description as tidy_description, person_name, tidy_state
 from copy import deepcopy
 from datetime import date
 from io import BytesIO
@@ -735,9 +736,13 @@ def render_miscellaneous_editor(actor, bundle):
         data["number"] = st.text_input("Quotation Number", key="misc_number")
         data["date"] = q_date.isoformat()
 
+        tidy_state(st.session_state, "misc_client", company_name)
         data["client"] = st.text_input("Client Name", key="misc_client")
+        tidy_state(st.session_state, "misc_address", company_name)
         data["address"] = st.text_area("Client Address", key="misc_address")
+        tidy_state(st.session_state, "misc_site", company_name)
         data["site"] = st.text_input("Site Name", key="misc_site")
+        tidy_state(st.session_state, "misc_attention", person_name)
         data["attention"] = st.text_input("Attention Name", key="misc_attention")
 
         subject_raw = st.text_input(
@@ -745,7 +750,7 @@ def render_miscellaneous_editor(actor, bundle):
             placeholder="e.g. Dosing Pump, RO Plant Modification, AMC",
             key="misc_plant",
         )
-        data["plant"] = subject_raw.removeprefix("Quotation for ").strip()
+        data["plant"] = company_name(subject_raw.removeprefix("Quotation for "))
         st.caption(f"Generated Subject: **Subject: Quotation for {data['plant']}**")
 
         st.markdown("##### Salutation: **Dear Sir,**")
@@ -970,7 +975,7 @@ def render_miscellaneous_editor(actor, bundle):
             for r_idx, row in enumerate(p_rows, 1):
                 rid = row["id"]
                 st.markdown(f"**Row {r_idx}**")
-                row["description"] = st.text_area("Description", value=row.get("description", ""), key=f"misc_desc_{rid}")
+                row["description"] = tidy_description(st.text_area("Description", value=row.get("description", ""), key=f"misc_desc_{rid}"))
                 row["amount"] = st.text_input("Amount (Numeric e.g. 180000)", value=row.get("amount", ""), placeholder="180000", key=f"misc_amt_{rid}")
                 if row["amount"].strip():
                     try:
@@ -1003,7 +1008,7 @@ def render_miscellaneous_editor(actor, bundle):
         st.caption("Fixed Closing: `For, Nirmaan WaterTech Solutions Pvt. Ltd.` with official seal and signature is automatically appended at the document end.")
 
         st.markdown("### Signatory Details")
-        data["signatory_name"] = st.text_input("Signatory Name", value=data.get("signatory_name", snapshot.get("signatory", {}).get("name", "")), key="misc_signatory_name")
+        data["signatory_name"] = person_name(st.text_input("Signatory Name", value=data.get("signatory_name", snapshot.get("signatory", {}).get("name", "")), key="misc_signatory_name"))
         data["signatory_email"] = st.text_input("Signatory Email", value=data.get("signatory_email", snapshot.get("signatory", {}).get("email", "info@nirmaanwatertech.com")), key="misc_signatory_email")
 
         _render_overall_ai_review(bundle, data)

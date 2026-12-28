@@ -21,7 +21,7 @@ app=AppTest.from_file(str(project/'app.py'),default_timeout=30)
 app.session_state['user_id']=uid;app.session_state['page']='quotation_editor';app.session_state['edit_quotation_id']=q.id
 app.run();assert not app.exception,app.exception
 assert app.radio(key='sidebar_navigation')
-assert next(w for w in app.text_input if w.label=='Client Name').value=='DEMO CUSTOMER'
+assert next(w for w in app.text_input if w.label=='Client Name').value=='Demo Customer'
 # A new Commercial quotation starts without the Amount column; it can still be switched on
 assert app.checkbox(key='manual_include_amount').value is False
 assert not any(w.label=='Amount (optional)' for w in app.text_input)
@@ -60,7 +60,7 @@ assert doc.tables[1].cell(1,2).text=='₹ 5,00,000/-\n(Rupees Five Lakh Only)'
 assert doc.tables[1].cell(1,3).text=='One Set'
 assert doc.tables[0].cell(0,1).text=='Date: 08/04/2026'
 assert not any(p.text=='Rakesh Savariya' for p in doc.paragraphs)
-assert any(p.text=='Site: Demo site' for p in doc.paragraphs)
+assert any(p.text=='Site: Demo Site' for p in doc.paragraphs)
 assert not any(p.text.startswith('Kind Attn') for p in doc.paragraphs)
 assert export_quotation_docx(actor,q.id)['document_id']==result['document_id']
 next(b for b in app.button if b.label=='✏️ Edit Quotation').click().run()

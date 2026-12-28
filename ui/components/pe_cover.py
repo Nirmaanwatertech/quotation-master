@@ -1,4 +1,5 @@
 """Plant-only Page 1 controls."""
+from services.names import company_name, person_name
 import streamlit as st
 from datetime import date
 from services.pe_cover import initialize_cover, update_standard, reference, financial_year, cover_errors, today
@@ -45,6 +46,7 @@ def render_cover(snapshot):
     ]:
         widget = st.text_area if multiline else st.text_input
         customer[field] = widget(label, value=customer.get(field, ""), key=key)
+        customer[field] = (person_name if field == "contact_person" else company_name)(customer[field])
         if field == "company_name" and not customer[field].strip(): st.error("Client name is required.")
     customer["omit_site"] = not bool(customer["site_location"].strip())
     raw = snapshot.get("plant_name") or snapshot.get("subject", "")

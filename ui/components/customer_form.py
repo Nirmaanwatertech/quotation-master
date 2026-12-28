@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from services.names import company_name, person_name
 from typing import Any
 
 import streamlit as st
@@ -55,13 +56,13 @@ def render_customer_form(actor: User, current_customer: dict[str, Any]) -> dict[
         st.caption("Enter details to register customer permanently in company master database:")
         c1, c2 = st.columns(2)
         with c1:
-            n_name = st.text_input("Company Name *", value=cust_data.get("company_name", ""), key="new_c_name")
-            n_contact = st.text_input("Contact Person", value=cust_data.get("contact_person", ""), key="new_c_contact")
+            n_name = company_name(st.text_input("Company Name *", value=cust_data.get("company_name", ""), key="new_c_name"))
+            n_contact = person_name(st.text_input("Contact Person", value=cust_data.get("contact_person", ""), key="new_c_contact"))
             n_email = st.text_input("Email", value=cust_data.get("email", ""), key="new_c_email")
             n_phone = st.text_input("Phone", value=cust_data.get("phone", ""), key="new_c_phone")
         with c2:
-            n_city = st.text_input("City", value=cust_data.get("city", ""), key="new_c_city")
-            n_state = st.text_input("State", value=cust_data.get("state", "Maharashtra"), key="new_c_state")
+            n_city = company_name(st.text_input("City", value=cust_data.get("city", ""), key="new_c_city"))
+            n_state = company_name(st.text_input("State", value=cust_data.get("state", "Maharashtra"), key="new_c_state"))
             n_pincode = st.text_input("Pincode", value=cust_data.get("pincode", ""), key="new_c_pincode")
             n_gstin = st.text_input("GSTIN", value=cust_data.get("gstin", ""), key="new_c_gstin")
 
@@ -113,13 +114,13 @@ def render_customer_form(actor: User, current_customer: dict[str, Any]) -> dict[
     elif mode == "Manual Entry for this Quotation":
         c1, c2 = st.columns(2)
         with c1:
-            cust_data["company_name"] = st.text_input("Company Name *", value=cust_data.get("company_name", ""))
-            cust_data["contact_person"] = st.text_input("Contact Person", value=cust_data.get("contact_person", ""))
+            cust_data["company_name"] = company_name(st.text_input("Company Name *", value=cust_data.get("company_name", "")))
+            cust_data["contact_person"] = person_name(st.text_input("Contact Person", value=cust_data.get("contact_person", "")))
             cust_data["email"] = st.text_input("Email", value=cust_data.get("email", ""))
             cust_data["phone"] = st.text_input("Phone", value=cust_data.get("phone", ""))
         with c2:
-            cust_data["city"] = st.text_input("City", value=cust_data.get("city", ""))
-            cust_data["state"] = st.text_input("State", value=cust_data.get("state", ""))
+            cust_data["city"] = company_name(st.text_input("City", value=cust_data.get("city", "")))
+            cust_data["state"] = company_name(st.text_input("State", value=cust_data.get("state", "")))
             cust_data["pincode"] = st.text_input("Pincode", value=cust_data.get("pincode", ""))
             cust_data["gstin"] = st.text_input("GSTIN", value=cust_data.get("gstin", ""))
 

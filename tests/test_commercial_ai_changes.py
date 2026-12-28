@@ -120,7 +120,7 @@ def test_review_select_apply_save_and_reopen(editor):
     assert app.text_input(key='column_c1').value == 'Quantitty'
     assert app.text_input(key='r1c1').value == 'One set'
     assert app.text_area(key='details_Delivery').value == '4 weeks from receipt of PO'
-    assert next(w for w in app.text_input if w.label == 'Term Name').value == 'Custom warranty'
+    assert next(w for w in app.text_input if w.label == 'Term Name').value == 'Custom Warranty'
     assert app.text_input(key='amount_r1').value == '180000'
     assert 'manual_docx' not in app.session_state
     assert sq.get_quotation_bundle(q.id, actor=user)['snapshot']['manual_commercial']['rows'][0]['description'] == edit()['original']
