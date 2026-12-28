@@ -12,7 +12,7 @@ from zipfile import ZipFile
 import xml.etree.ElementTree as ET
 import streamlit as st
 import streamlit.components.v1 as components
-from documents.manual_commercial import (TERM_DEFAULTS, MASTER, ALIGNMENT_LABELS, generate, suggested_number, validate, amount_display,
+from documents.manual_commercial import (TERM_DEFAULTS, MASTER, ALIGNMENT_LABELS, generate, suggested_number, validate, amount_display, price_display,
     column_order, column_alignment, default_alignment, include_amount)
 
 
@@ -63,12 +63,20 @@ def preview(data, *, template_path=None, seal_path=None):
     attention_html = '<p><b>Kind Attn’.: '+esc(data['attention'])+'</b></p>' if data.get('include_attention',True) else ''
     order = column_order(data)
     names = {'sr': 'Sr. No.', 'description': 'Description', 'amount': 'Amount'} | {c['id']: c['name'] for c in data['columns']}
-    headers = [names[key] for key in order]
+    from services.text_formatting import format_short_forms
+    headers = [format_short_forms(names[key]) for key in order]
     prices = ''
+    def price(key, value):
+        return price_display(names[key], value) if data.get('format_version',2)>=3 else None
+    def figures(numeric, words):
+        return '<b>'+esc(numeric)+'</b><br><span style="font-size:11pt">'+esc(words)+'</span>'
+    def custom_html(key, value):
+        shown = price(key, value)
+        return figures(*shown) if shown else esc(value)
     def align(key, value=''):
         chosen = column_alignment(data, key) or default_alignment(key)
-        if chosen is None:  # custom column: numbers centred, text left
-            chosen = 'center' if str(value).strip().replace('.', '', 1).isdigit() else 'left'
+        if chosen is None:  # custom column: numbers and prices centred, text left
+            chosen = 'center' if str(value).strip().replace('.', '', 1).isdigit() or price(key, value) else 'left'
         return ' style="text-align:'+chosen+'"'
     for i,row in enumerate(data['rows'],1):
         amount = str(row.get('amount') or '').strip()
@@ -78,13 +86,12 @@ def preview(data, *, template_path=None, seal_path=None):
             amount_html = '<b>'+esc(amount)+'</b>'
         else:
             try:
-                numeric, words = amount_display(amount)
-                amount_html = '<b>'+esc(numeric)+'</b><br><span style="font-size:11pt">'+esc(words)+'</span>'
+                amount_html = figures(*amount_display(amount))
             except ValueError:
                 amount_html = ''
         cells = {'sr': '<td'+align('sr')+'>'+str(i)+'</td>', 'description': '<td'+align('description')+'>'+esc(row['description'])+'</td>',
                  'amount': '<td'+align('amount')+'>'+amount_html+'</td>'}
-        prices += '<tr>'+''.join(cells.get(key) or '<td'+align(key, row['custom'].get(key,''))+'>'+esc(row['custom'].get(key,''))+'</td>' for key in order)+'</tr>'
+        prices += '<tr>'+''.join(cells.get(key) or '<td'+align(key, row['custom'].get(key,''))+'>'+custom_html(key, row['custom'].get(key,''))+'</td>' for key in order)+'</tr>'
     terms = ''.join(f"<tr><td><b>{esc(term['title'])}</b></td><td>{esc(term['text'])}</td></tr>" for term in data['terms'])
     components.html(f'''<style>body{{font:12pt 'Times New Roman';line-height:1;background:#eee;margin:0}}article{{background:white;padding:0;margin:8px}}.content{{padding:0 12.1%}}table{{border-collapse:collapse;width:100%;margin:16px 0}}td,th{{border:1px solid black;padding:3.5pt 6pt;vertical-align:middle;height:0.77cm;box-sizing:border-box}}th{{text-align:center;background:#bfbfbf}}p{{margin:12px 0}}h3{{font-size:14pt;text-align:center;color:#215e99;text-decoration:underline}}h2{{font-size:16pt;color:#215e99;text-decoration:underline}}.ref{{display:flex;justify-content:space-between}}</style>
     <article><img src="{header}" style="width:100%;margin-bottom:24px"><div class="content"><div class="ref"><b>{esc(data['number'])}</b><b>Date: {data['date'].strftime('%d/%m/%Y')}</b></div>
@@ -276,6 +283,8 @@ def render(actor=None, bundle=None):
                     st.error(str(exc))
             for column in list(st.session_state.manual_columns):
                 row['custom'][column['id']] = st.text_input(column['name'] or 'Custom column value', key=row['id']+column['id'])
+                if shown := price_display(column['name'], row['custom'][column['id']]):
+                    st.caption(' '.join(shown))
             if i > 1 and st.button('Delete Row', key='delete_'+row['id']):
                 rows.remove(row)
                 st.rerun()
@@ -426,8 +435,8 @@ def render(actor=None, bundle=None):
 def render_ai_check(bundle, data, digest):
     """Review wording and let the author explicitly apply selected corrections."""
     st.subheader('AI Quotation Check')
-    st.caption('Check spelling, grammar and wording in the client details, price table and terms, plus missing '
-               'or unclear details. Review the corrections, then apply the ones you want.')
+    st.caption('Checks the whole quotation: number and date, client details, subject, price table, every '
+               'commercial term and the signatory. Review the findings, then apply the corrections you want.')
     if message := st.session_state.pop('manual_ai_apply_message', None):
         st.success(message)
     if message := st.session_state.pop('manual_ai_apply_error', None):
@@ -457,9 +466,25 @@ def render_ai_check(bundle, data, digest):
         st.caption('The quotation has changed. Run the AI check again for updated findings.')
         return
     result = saved[1]
+    from services.commercial_checks import commercial_checks
+    st.markdown('**Figures and details**')
+    problems = commercial_checks(data)
+    for problem in problems:
+        st.write('• ' + problem)
+    if not problems:
+        st.caption('No blank cells, wrong totals or wrong details found.')
     if not result.get('success'):
         st.info(result.get('message', 'AI check unavailable.'))
         return
+    from ai.quotation_analysis import COMMERCIAL_SECTIONS
+    sections = result.get('sections', {})
+    st.markdown('**Parts of the quotation checked**')
+    for key, title in COMMERCIAL_SECTIONS.items():
+        if key in sections:
+            mark = '✅' if sections[key]['ok'] else '⚠️'
+            st.write(f"{mark} {title}: {sections[key]['note'] or 'No problems found.'}")
+    if missed := [title for key, title in COMMERCIAL_SECTIONS.items() if key not in sections]:
+        st.warning('The AI did not confirm these parts: ' + ', '.join(missed) + '. Run the check again.')
     for key, title in [('language_suggestions', 'Spelling, grammar and wording corrections'),
                        ('critical_warnings', 'Issues to review'),
                        ('technical_suggestions', 'Content suggestions'),
