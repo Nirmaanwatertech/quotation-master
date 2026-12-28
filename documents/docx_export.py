@@ -50,7 +50,7 @@ def export_quotation_docx(
         data = Path(existing["file_path"]).read_bytes()
         import io
         from docx import Document
-        renderer_id = ("nirmaan-commercial-v9" if context.manual_commercial.get("format_version",2)>=3 else "nirmaan-commercial-v2") if context.manual_commercial else "nirmaan-commercial-v1"
+        renderer_id = ("nirmaan-commercial-v10" if context.manual_commercial.get("format_version",2)>=3 else "nirmaan-commercial-v2") if context.manual_commercial else "nirmaan-commercial-v1"
         if context.manual_miscellaneous: renderer_id = "nirmaan-miscellaneous-v1"
         renderer_matches = (q.quotation_format != "commercial" and not context.manual_miscellaneous) or Document(io.BytesIO(data)).core_properties.identifier == renderer_id
         if q.quotation_format == "plant_equipment" and context.plant_data.get("plant_review"):

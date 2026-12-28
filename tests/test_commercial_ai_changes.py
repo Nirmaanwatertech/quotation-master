@@ -176,3 +176,49 @@ def test_unavailable_or_no_applicable_edits_shows_no_apply_button(editor, monkey
     assert not app.exception
     assert not any(button.key == 'manual_ai_apply' for button in app.button)
     assert app.text_area(key='description_r1').value == edit()['original']
+
+
+def test_ai_receives_and_reports_on_the_whole_quotation(monkeypatch):
+    import ai.quotation_analysis as analysis
+    captured = {}
+    parts = {key: dict(ok=True, note='') for key in analysis.COMMERCIAL_SECTIONS}
+    parts['client_details'] = dict(ok=False, note='Address has no PIN code.')
+    del parts['signatory']
+    class Client:
+        is_available = True
+        model = 'openai/gpt-oss-20b'
+        def chat_completion(self, messages, **kwargs):
+            captured.update(kwargs, content=messages[1]['content'])
+            return True, json.dumps(dict(score=9, critical_warnings=[], technical_suggestions=[],
+                commercial_suggestions=[], language_suggestions=[], language_edits=[], sections=parts)), None
+    monkeypatch.setattr(analysis, 'default_ai_client', Client())
+    manual = dict(date='2026-12-28', client='Example Client', address='Example Road', plant='Diffuser',
+        attention='Example Person', include_attention=True, include_site=False, include_amount=False,
+        columns=[dict(id='p', name='Price per piece')], rows=[dict(description='Disc', custom={'p': '2600'})],
+        terms=[dict(title='Taxes', text='18% GST Extra')], signatory_name='Signer', signatory_email='s@example.test')
+    result = analysis.analyze_quotation_content({
+        'quotation': SimpleNamespace(quotation_format='commercial', quotation_number='NWTS/26_27/246', city='mumbai'),
+        'snapshot': {'manual_commercial': manual}})
+    for text in ['NWTS/26_27/246', '2026-12-28', 'Example Client', 'Example Road', 'Example Person',
+                 'Quotation for Diffuser', 'Rupees Two Thousand Six Hundred Only', '18% GST Extra', 'Signer', 's@example.test']:
+        assert text in captured['content']
+    assert set(captured['response_format']['json_schema']['schema']['properties']['sections']['required']) == set(analysis.COMMERCIAL_SECTIONS)
+    assert result['sections']['client_details'] == dict(ok=False, note='Address has no PIN code.')
+    assert 'signatory' not in result['sections']
+
+
+def test_editor_shows_every_part_and_names_any_part_missed(editor, monkeypatch):
+    import ai.quotation_analysis as analysis
+    app, _, _, _, _ = editor
+    parts = {key: dict(ok=True, note='') for key in analysis.COMMERCIAL_SECTIONS}
+    parts['client_details'] = dict(ok=False, note='Address has no PIN code.')
+    del parts['signatory']
+    monkeypatch.setattr(analysis, 'analyze_quotation_content', lambda bundle: dict(
+        success=True, score=8, language_suggestions=[], critical_warnings=[], technical_suggestions=[],
+        commercial_suggestions=[], language_edits=[], sections=parts))
+    app.button(key='manual_ai_check').click().run()
+    assert not app.exception
+    shown = ' '.join(item.value for item in app.markdown)
+    assert 'Price table: No problems found.' in shown and 'Address has no PIN code.' in shown
+    assert 'Signatory name is blank.' in shown or 'Figures and details' in shown
+    assert any('Signatory details' in warning.value for warning in app.warning)

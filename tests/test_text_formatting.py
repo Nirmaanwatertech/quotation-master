@@ -33,3 +33,13 @@ def test_quantity_unit_is_always_lot(source, expected):
 def test_short_forms_are_written_in_full(source, expected):
     from services.text_formatting import format_short_forms
     assert format_short_forms(source) == expected
+
+
+@pytest.mark.parametrize(('source', 'expected'), [
+    ('QTY', 'Quantity'), ('QTY.', 'Quantity'), ('Qty', 'Quantity'), ('qty', 'Quantity'),
+    ('QUANTITY', 'Quantity'), ('QUANTITY (NOS)', 'Quantity (NOS)'), ('TOTAL QTY', 'TOTAL Quantity'),
+    ('the quantity required', 'the quantity required'),
+])
+def test_quantity_is_never_all_capitals(source, expected):
+    from services.text_formatting import format_short_forms
+    assert format_short_forms(source) == expected

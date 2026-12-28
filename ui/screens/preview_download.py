@@ -79,7 +79,7 @@ def render(user: User) -> None:
             st.session_state["view_revision_number"] = cur_selected
             st.rerun()
 
-    renderer_id = ("commercial-v9" if context.manual_commercial.get("format_version",2)>=3 else "commercial-v2") if context.manual_commercial else "commercial-v1"
+    renderer_id = ("commercial-v10" if context.manual_commercial.get("format_version",2)>=3 else "commercial-v2") if context.manual_commercial else "commercial-v1"
     if context.manual_miscellaneous: renderer_id = "miscellaneous-v1"
     with col_docx:
         # Pre-export or generate DOCX on demand

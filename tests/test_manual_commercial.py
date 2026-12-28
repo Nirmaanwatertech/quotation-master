@@ -67,7 +67,7 @@ def test_city_letterhead_crops_and_layout(city):
     document = Document(BytesIO(output))
     assert document.tables[0].cell(0,1).paragraphs[0].alignment == WD_ALIGN_PARAGRAPH.RIGHT
     assert len(document.tables[1].columns) == 3
-    assert document.core_properties.identifier == 'nirmaan-commercial-v9'
+    assert document.core_properties.identifier == 'nirmaan-commercial-v10'
     assert document.sections[0]._sectPr.xml == Document(assets['template_path']).sections[0]._sectPr.xml
     with ZipFile(assets['template_path']) as source, ZipFile(BytesIO(output)) as final:
         ns = {'a':'http://schemas.openxmlformats.org/drawingml/2006/main','wp':'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing'}
@@ -316,3 +316,50 @@ def test_entered_amount_must_still_be_a_number():
     payload['rows'][0]['amount'] = '1.8 lakh'
     with pytest.raises(ValueError):
         validate(payload)
+
+
+def price_columns(name='Price per piece', value='Rs. 2600.00'):
+    payload = data()
+    payload['include_amount'] = False
+    payload['columns'] = [{'id': 'q', 'name': 'QTY'}, {'id': 'p', 'name': name}]
+    payload['rows'][0]['custom'] = {'q': '18', 'p': value}
+    return payload
+
+
+@pytest.mark.parametrize('typed', ['2600', 'Rs. 2600.00', 'Rs 2600', '₹2600/-', '₹ 2,600/-', '2,600'])
+def test_price_in_an_added_column_is_also_written_in_words(typed):
+    table = Document(BytesIO(generate(price_columns(value=typed)))).tables[1]
+    assert [cell.text for cell in table.rows[0].cells] == ['Sr. No.', 'Description', 'Quantity', 'Price per piece']
+    assert table.cell(1, 2).text == '18'
+    assert table.cell(1, 3).text == '₹ 2,600/-\n(Rupees Two Thousand Six Hundred Only)'
+
+
+@pytest.mark.parametrize('name,value,printed', [
+    ('Price per piece', 'Included', 'Included'), ('Price per piece', '2600 + GST', '2600 + GST'),
+    ('Price per piece', '', ''), ('Flow rate', '25', '25'), ('GST %', '18', '18'), ('Model', '2600', '2600'),
+])
+def test_other_values_in_added_columns_stay_as_typed(name, value, printed):
+    assert Document(BytesIO(generate(price_columns(name, value)))).tables[1].cell(1, 3).text == printed
+
+
+def test_a_rupee_mark_is_a_price_in_any_column():
+    table = Document(BytesIO(generate(price_columns('Offer', '₹ 1500.50')))).tables[1]
+    assert table.cell(1, 3).text == '₹ 1,500.50/-\n(Rupees One Thousand Five Hundred and Fifty Paise Only)'
+
+
+def test_figures_and_details_are_checked_without_the_ai():
+    from services.commercial_checks import commercial_checks
+    payload = price_columns()
+    payload.update(number='NWTS/26_27/246', date=date(2026, 12, 28), signatory_name='A Person',
+                   signatory_email='sales@example.test')
+    assert commercial_checks(payload) == []
+    payload['include_amount'] = True
+    payload['rows'][0]['amount'] = '46800'
+    assert commercial_checks(payload) == []
+    payload['rows'][0]['amount'] = '48600'
+    payload['rows'].append({'description': 'Second', 'amount': '', 'custom': {'q': '', 'p': '26OO'}})
+    payload.update(number='NWTS/25_26/246', signatory_email='sales@example')
+    found = ' '.join(commercial_checks(payload))
+    for part in ['25_26', '18 × ₹ 2,600 is ₹ 46,800, but Amount is ₹ 48,600', 'Row 2: QTY is blank',
+                 'Row 2: Price per piece "26OO"', 'Signatory email']:
+        assert part in found

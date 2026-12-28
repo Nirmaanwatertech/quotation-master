@@ -47,14 +47,20 @@ _SHORT_FORM_PATTERN = re.compile(
 
 
 def format_short_forms(value: str) -> str:
-    """Write vendor short forms in full: "Equip." -> "Equipment", "Equi." -> "Equivalent"."""
+    """Write vendor short forms in full: "Equip." -> "Equipment", "Equi." -> "Equivalent".
+
+    Quantity is always "Quantity", never "QUANTITY", however it was typed.
+    """
     def expand(match):
         source = match.group()
         word = next(full for i, (_, full) in enumerate(_SHORT_FORMS) if match.group(f's{i}'))
+        if word == 'quantity':
+            return 'Quantity'
         if source.rstrip('.').isupper() and len(source.rstrip('.')) > 1:
             return word.upper()
         return word.capitalize() if source[0].isupper() else word
-    return _SHORT_FORM_PATTERN.sub(expand, str(value))
+    value = _SHORT_FORM_PATTERN.sub(expand, str(value))
+    return re.sub(r'^(\s*)QUANTITY\b', r'\1Quantity', value, flags=re.M)
 
 
 def format_quantity_units(value: str) -> str:

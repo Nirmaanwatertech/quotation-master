@@ -10,6 +10,25 @@ from ai.client import default_ai_client
 PROMPT_FILE = Path(__file__).resolve().parent / "prompts" / "analyze_quotation.txt"
 
 
+# Every part of a Commercial quotation, top to bottom. The AI must report on each one.
+COMMERCIAL_SECTIONS = {
+    "number_and_date": "Quotation number and date",
+    "client_details": "Client details",
+    "subject": "Subject and introduction",
+    "price_table": "Price table",
+    "commercial_terms": "Commercial terms",
+    "signatory": "Signatory details",
+}
+
+
+def _valid_sections(value):
+    if not isinstance(value, dict):
+        return {}
+    return {key: {"ok": value[key]["ok"], "note": value[key]["note"].strip()} for key in COMMERCIAL_SECTIONS
+            if isinstance(value.get(key), dict) and isinstance(value[key].get("ok"), bool)
+            and isinstance(value[key].get("note"), str)}
+
+
 def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
     """Uses AI to evaluate quotation completeness, technical consistency, and risk factors."""
     if getattr(bundle.get("quotation"), "quotation_format", "") == "plant_equipment":
@@ -49,9 +68,14 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
     manual_format = q.quotation_format if q and q.quotation_format in {"miscellaneous", "commercial"} else None
 
     if manual_format == "commercial":
+        from documents.manual_commercial import column_order, price_display
         manual = snapshot.get("manual_commercial", {})
         names = {"sr": "Sr. No.", "description": "Description", "amount": "Amount"} | {
             column.get("id"): column.get("name", "") for column in manual.get("columns", [])}
+        def shown(name, value):
+            # Prices are printed as a figure with the amount in words below it
+            price = price_display(name, value)
+            return " ".join(price) if price else value
         # The price table as the client reads it; ids and empty totals would only mislead the review
         quotation_summary = {
             "quotation_number": q.quotation_number,
@@ -62,14 +86,15 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
                     "include_attention", "plant", "terms", "signatory_name", "signatory_email")
             },
         }
-        include = manual.get("include_amount", True) is not False
-        order = [key for key in (manual.get("column_order") or ["sr", "description", "amount"])
-                 if key in names and (include or key != "amount")]
+        order = column_order(manual)  # exactly the columns that are printed
         quotation_summary["commercial_quotation"]["price_table_columns"] = [names[key] for key in order]
         quotation_summary["commercial_quotation"]["price_table_rows"] = [
-            {names[key]: (str(index) if key == "sr" else row.get(key, "") if key in {"description", "amount"}
-                          else (row.get("custom") or {}).get(key, "")) for key in order}
+            {names[key]: (str(index) if key == "sr" else shown(names[key], row.get(key, "")) if key in {"description", "amount"}
+                          else shown(names[key], (row.get("custom") or {}).get(key, ""))) for key in order}
             for index, row in enumerate(manual.get("rows", []), 1)]
+        quotation_summary["commercial_quotation"]["printed_subject"] = f"Subject: Quotation for {manual.get('plant', '')}"
+        quotation_summary["commercial_quotation"]["printed_introduction"] = (
+            f"Dear Sir, Please find below our quotation for {manual.get('plant', '')}")
         sys_prompt += (
             "\nThis is a short Commercial quotation: client details, a product name, a price table "
             "and the selected commercial terms. Review the authored wording, the price table and the "
@@ -77,7 +102,19 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
             "Amount column and rows may have no amount: do not report missing prices, zero totals, "
             "GST or plant specifications unless the text itself contradicts something. Sites and "
             "Kind Attn' are left out of the document when include_site or include_attention is false. "
-            "Preserve standard term wording and report concerns as suggestions, never invent terms."
+            "Preserve standard term wording and report concerns as suggestions, never invent terms. "
+            "\nCheck the WHOLE quotation, not only the wording: go through every part from top to bottom, "
+            "every row and cell of the price table and every term. Also return sections: an object with the keys "
+            + ", ".join(COMMERCIAL_SECTIONS) + ". Each has ok (true only when that part has no problem) and note "
+            "(one short plain sentence naming the problem, or an empty string). "
+            "number_and_date: the number and date are present and agree; financial years run April to March. "
+            "client_details: spelling, spacing and completeness of the client name, address, site and attention name. "
+            "subject: the product name agrees with the price table. "
+            "price_table: headings, descriptions, blank cells, quantities, and that each figure agrees with its words. "
+            "commercial_terms: every term's wording, terms that contradict each other or the price table, and usual "
+            "terms that are not included (payment, delivery, validity, warranty). "
+            "signatory: name and email are present and correctly written. "
+            "Dates are year-month-day here and are printed as day/month/year."
         )
 
     if manual_format == "miscellaneous":
@@ -131,10 +168,14 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
             "Propose at most one correction per field. Make minimal spelling, punctuation and grammar "
             "corrections only. Preserve line breaks, all factual details, brands, models, quantities, "
             "units, prices, scope, exclusions, legal obligations and standard commercial clauses. "
+            "Copy every number, unit and code exactly as typed, including the spacing (90mm stays 90mm). "
             "Never turn risk/content suggestions into edits, invent missing information or change "
             "correct text for style. Return [] when no safe wording correction is needed."
         )
         language_instruction += "'language_edits' (array of field-specific correction objects).\n"
+
+    if manual_format == "commercial":
+        language_instruction += "'sections' (object: one entry per part of the quotation, each with ok and note).\n"
 
     messages = [
         {"role": "system", "content": sys_prompt},
@@ -164,6 +205,12 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
                     'type': 'object', 'properties': {key: {'type': 'string'}
                         for key in ('field', 'original', 'corrected', 'reason')},
                     'required': ['field', 'original', 'corrected', 'reason'], 'additionalProperties': False}}
+            if manual_format == "commercial":
+                properties["sections"] = {
+                    "type": "object", "required": list(COMMERCIAL_SECTIONS), "additionalProperties": False,
+                    "properties": {key: {
+                        "type": "object", "properties": {"ok": {"type": "boolean"}, "note": {"type": "string"}},
+                        "required": ["ok", "note"], "additionalProperties": False} for key in COMMERCIAL_SECTIONS}}
             request_options["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {"name": "quotation_review", "strict": True,
@@ -190,6 +237,8 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
                 "Use [] when no findings exist. Do not omit any field or add Markdown fences."
                 + (" Also include language_edits with field, original, corrected and reason strings per edit."
                    if editable_fields else "")
+                + (" Also include sections, with ok and note for each of: " + ", ".join(COMMERCIAL_SECTIONS) + "."
+                   if manual_format == "commercial" else "")
             )}]
             success, content, detail = default_ai_client.chat_completion(retry_messages, **fallback)
     if not success:
@@ -225,6 +274,8 @@ def analyze_quotation_content(bundle: dict[str, Any]) -> dict[str, Any]:
         }
         if manual_format:
             result["language_suggestions"] = data["language_suggestions"]
+        if manual_format == "commercial":
+            result["sections"] = _valid_sections(data.get("sections"))
         if editable_fields:
             from services.commercial_ai_changes import validate_language_edits
             result['language_edits'] = validate_language_edits(editable_fields, data.get('language_edits'))

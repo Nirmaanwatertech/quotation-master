@@ -1,6 +1,8 @@
 """Manual Commercial generator: builds the body on the city letterhead, without calculations."""
 from copy import deepcopy
 from datetime import date
+from decimal import Decimal
+import re
 from io import BytesIO
 from zipfile import ZipFile
 from pathlib import Path
@@ -38,8 +40,7 @@ def suggested_number(quotation_date, serial):
 
 def amount_display(value):
     """Numeric input only; formatting is not a tax or total calculation."""
-    import re
-    from decimal import Decimal, localcontext
+    from decimal import localcontext
     from services.calculations import format_inr, amount_in_words_inr
     entered = str(value).strip()
     if not re.fullmatch(r'[0-9]+(?:\.[0-9]{1,2})?', entered):
@@ -52,6 +53,34 @@ def amount_display(value):
             formatted = formatted.removesuffix('.00')
         words = amount_in_words_inr(number)
     return formatted+'/-', '('+words+')' 
+
+
+# A column the author adds for a price ("Price per piece", "Rate", "Unit cost"), not "Flow rate" or "GST %".
+_PRICE_COLUMN = re.compile(r'\b(?:price|rate|amount|cost|charges?|mrp)\b', re.I)
+_NOT_PRICE_COLUMN = re.compile(r'%|\b(?:qty|quantity|nos|flow|dosing|gst|tax|discount|percent(?:age)?|capacity|weight)\b', re.I)
+_PRICE = re.compile(r'(?P<mark>₹|rs\b\.?|inr\b|rupees\b)?\s*(?P<number>\d{1,3}(?:,\d{2,3})*,\d{3}|\d+)(?P<paise>\.\d{1,2})?'
+                    r'\s*(?P<end>/\s*[-–—]?)?', re.I)
+
+
+def is_price_column(name):
+    return bool(_PRICE_COLUMN.search(str(name)) and not _NOT_PRICE_COLUMN.search(str(name)))
+
+
+def price_value(value):
+    """The number in "2600", "Rs. 2600.00" or "₹ 2,600/-"; None when the cell says anything more than a price."""
+    match = _PRICE.fullmatch(str(value or '').strip())
+    return Decimal(match['number'].replace(',', '') + (match['paise'] or '')) if match else None
+
+
+def price_display(name, value):
+    """(figure, words) for a price typed in an added column, written like Amount; None to leave it as typed."""
+    number = price_value(value)
+    if number is None:
+        return None
+    match = _PRICE.fullmatch(str(value).strip())
+    if not (is_price_column(name) or match['mark'] or match['end']):
+        return None
+    return amount_display(str(number))
 
 
 def fits_single_line(value, width_points, *, bold=False):
@@ -212,7 +241,8 @@ def fill_table(table, headers, rows, fractions, bold_first=False, *, width=None,
             known_roles = roles or (() if bold_first else BASE_COLUMNS)
             role = known_roles[cell_index] if cell_index < len(known_roles) else 'custom'
             is_amount = not bold_first and role == 'amount'
-            alignment = WD_ALIGN_PARAGRAPH.CENTER if index==0 or (not bold_first and (role in {'sr','amount'} or (role=='custom' and numeric))) else WD_ALIGN_PARAGRAPH.LEFT
+            price = price_display(headers[cell_index], value) if numeric_amounts and index > 0 and role == 'custom' else None
+            alignment = WD_ALIGN_PARAGRAPH.CENTER if index==0 or (not bold_first and (role in {'sr','amount'} or (role=='custom' and (numeric or price)))) else WD_ALIGN_PARAGRAPH.LEFT
             chosen = alignments[cell_index] if alignments and cell_index < len(alignments) else None
             if index > 0 and chosen in ALIGNMENTS:
                 alignment = ALIGNMENTS[chosen]
@@ -220,8 +250,8 @@ def fill_table(table, headers, rows, fractions, bold_first=False, *, width=None,
             text(paragraph, str(value), bold=index==0 or (bold_first and cell_index==0) or is_amount, alignment=alignment)
             paragraph.paragraph_format.space_before = Pt(0)
             paragraph.paragraph_format.space_after = Pt(0)
-            if numeric_amounts and index>0 and is_amount and str(value).strip():
-                formatted, words = amount_display(value)
+            if price or (numeric_amounts and index>0 and is_amount and str(value).strip()):
+                formatted, words = price or amount_display(value)
                 text(paragraph, formatted, bold=True, alignment=alignment)
                 word_paragraph = cell.add_paragraph()
                 text(word_paragraph, words, size=11, alignment=alignment)
@@ -516,7 +546,7 @@ def generate(data, *, template_path=None, seal_path=None):
     from services.consistency import apply_to_document
     apply_to_document(doc)
     output = BytesIO()
-    doc.core_properties.identifier = "nirmaan-commercial-v9" if data.get("format_version",3)>=3 else "nirmaan-commercial-v2"
+    doc.core_properties.identifier = "nirmaan-commercial-v10" if data.get("format_version",3)>=3 else "nirmaan-commercial-v2"
     doc.save(output)
     # Keep every unedited package part byte-for-byte, including branding,
     # media, styles, relationships and footer fields.
