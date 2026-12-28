@@ -1,5 +1,6 @@
 """Miscellaneous Quotation Editor: Fixed Zone A + Flexible Zone B + Fixed Zone C."""
 from __future__ import annotations
+from services.names import company_name, person_name, tidy_state
 from copy import deepcopy
 from datetime import date
 from io import BytesIO
@@ -735,9 +736,11 @@ def render_miscellaneous_editor(actor, bundle):
         data["number"] = st.text_input("Quotation Number", key="misc_number")
         data["date"] = q_date.isoformat()
 
+        tidy_state(st.session_state, "misc_client", company_name)
         data["client"] = st.text_input("Client Name", key="misc_client")
         data["address"] = st.text_area("Client Address", key="misc_address")
         data["site"] = st.text_input("Site Name", key="misc_site")
+        tidy_state(st.session_state, "misc_attention", person_name)
         data["attention"] = st.text_input("Attention Name", key="misc_attention")
 
         subject_raw = st.text_input(
@@ -1003,7 +1006,7 @@ def render_miscellaneous_editor(actor, bundle):
         st.caption("Fixed Closing: `For, Nirmaan WaterTech Solutions Pvt. Ltd.` with official seal and signature is automatically appended at the document end.")
 
         st.markdown("### Signatory Details")
-        data["signatory_name"] = st.text_input("Signatory Name", value=data.get("signatory_name", snapshot.get("signatory", {}).get("name", "")), key="misc_signatory_name")
+        data["signatory_name"] = person_name(st.text_input("Signatory Name", value=data.get("signatory_name", snapshot.get("signatory", {}).get("name", "")), key="misc_signatory_name"))
         data["signatory_email"] = st.text_input("Signatory Email", value=data.get("signatory_email", snapshot.get("signatory", {}).get("email", "info@nirmaanwatertech.com")), key="misc_signatory_email")
 
         _render_overall_ai_review(bundle, data)

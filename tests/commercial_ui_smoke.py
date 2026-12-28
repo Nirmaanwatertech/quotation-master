@@ -21,7 +21,7 @@ app=AppTest.from_file(str(project/'app.py'),default_timeout=30)
 app.session_state['user_id']=uid;app.session_state['page']='quotation_editor';app.session_state['edit_quotation_id']=q.id
 app.run();assert not app.exception,app.exception
 assert app.radio(key='sidebar_navigation')
-assert next(w for w in app.text_input if w.label=='Client Name').value=='DEMO CUSTOMER'
+assert next(w for w in app.text_input if w.label=='Client Name').value=='Demo Customer'
 # A new Commercial quotation starts without the Amount column; it can still be switched on
 assert app.checkbox(key='manual_include_amount').value is False
 assert not any(w.label=='Amount (optional)' for w in app.text_input)

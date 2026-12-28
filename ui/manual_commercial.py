@@ -1,4 +1,5 @@
 """One manual form and a live preview; no database, login or calculations."""
+from services.names import company_name, person_name, tidy_state
 from datetime import date
 from hashlib import sha256
 from html import escape
@@ -201,6 +202,7 @@ def render(actor=None, bundle=None):
             st.session_state['manual_number'] = suggestion
             st.session_state['manual_suggestion'] = suggestion
         number = st.text_input('Quotation Number', key='manual_number')
+        tidy_state(st.session_state, 'manual_client', company_name)
         client = st.text_input('Client Name', key='manual_client')
         address = st.text_area('Client Address', key='manual_address')
         include_site = st.radio('Include Site?', ['Yes','No'], index=None if bundle else 1, horizontal=True, key='manual_include_site')=='Yes'
@@ -215,6 +217,7 @@ def render(actor=None, bundle=None):
         if include_attention:
             if 'manual_attention' not in st.session_state:
                 st.session_state['manual_attention'] = st.session_state.get('manual_attention_backup','')
+            tidy_state(st.session_state, 'manual_attention', person_name)
             attention = st.text_input('Attention Name', key='manual_attention')
             st.session_state['manual_attention_backup'] = attention
         else:
@@ -321,6 +324,7 @@ def render(actor=None, bundle=None):
         st.subheader('Signatory Details')
         st.session_state.setdefault('manual_signatory_name', '')
         st.session_state.setdefault('manual_signatory_email', 'info@nirmaanwatertech.com')
+        tidy_state(st.session_state, 'manual_signatory_name', person_name)
         signatory_name = st.text_input('Signatory Name', key='manual_signatory_name')
         signatory_email = st.text_input('Signatory Email', key='manual_signatory_email')
         data = dict(signatory_name=signatory_name, signatory_email=signatory_email, format_version=3, number=number, date=quotation_date, client=client, address=address, site=site,

@@ -1,4 +1,5 @@
 """Plant quotation price/terms/agreement forms for the video-style workflow."""
+from services.names import person_name
 import copy,uuid
 import streamlit as st
 from quotation_formats.plant_equipment_defaults import STANDARD_COMMERCIAL_TERMS,STANDARD_AGREEMENT_TERMS,DEFAULT_CLOSING_INFO
@@ -53,5 +54,5 @@ def agreements(snapshot):
     if snapshot['add_agreement_terms']:_terms(snapshot,'agreement_terms',STANDARD_AGREEMENT_TERMS)
     closing=snapshot.setdefault('signatory',{})
     with st.expander('Signature',expanded=True):
-        closing['name']=st.text_input('Signatory name',value=closing.get('name',DEFAULT_CLOSING_INFO['signatory_name']),key='pe_flow_signatory')
+        closing['name']=person_name(st.text_input('Signatory name',value=closing.get('name',DEFAULT_CLOSING_INFO['signatory_name']),key='pe_flow_signatory'))
         closing['email']=st.text_input('Email',value=closing.get('email',DEFAULT_CLOSING_INFO['email']),key='pe_flow_email')
