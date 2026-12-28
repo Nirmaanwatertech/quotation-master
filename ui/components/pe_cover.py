@@ -46,8 +46,7 @@ def render_cover(snapshot):
     ]:
         widget = st.text_area if multiline else st.text_input
         customer[field] = widget(label, value=customer.get(field, ""), key=key)
-        if field in ("company_name", "contact_person"):
-            customer[field] = (company_name if field == "company_name" else person_name)(customer[field])
+        customer[field] = (person_name if field == "contact_person" else company_name)(customer[field])
         if field == "company_name" and not customer[field].strip(): st.error("Client name is required.")
     customer["omit_site"] = not bool(customer["site_location"].strip())
     raw = snapshot.get("plant_name") or snapshot.get("subject", "")

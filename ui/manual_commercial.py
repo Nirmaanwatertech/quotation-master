@@ -1,5 +1,5 @@
 """One manual form and a live preview; no database, login or calculations."""
-from services.names import company_name, person_name, tidy_state
+from services.names import company_name, description, person_name, tidy_state
 from datetime import date
 from hashlib import sha256
 from html import escape
@@ -204,11 +204,13 @@ def render(actor=None, bundle=None):
         number = st.text_input('Quotation Number', key='manual_number')
         tidy_state(st.session_state, 'manual_client', company_name)
         client = st.text_input('Client Name', key='manual_client')
+        tidy_state(st.session_state, 'manual_address', company_name)
         address = st.text_area('Client Address', key='manual_address')
         include_site = st.radio('Include Site?', ['Yes','No'], index=None if bundle else 1, horizontal=True, key='manual_include_site')=='Yes'
         if include_site:
             if 'manual_site' not in st.session_state:
                 st.session_state['manual_site'] = st.session_state.get('manual_site_backup','')
+            tidy_state(st.session_state, 'manual_site', company_name)
             site = st.text_input('Site Name', key='manual_site')
             st.session_state['manual_site_backup'] = site
         else:
@@ -222,6 +224,7 @@ def render(actor=None, bundle=None):
             st.session_state['manual_attention_backup'] = attention
         else:
             attention = st.session_state.get('manual_attention_backup','')
+        tidy_state(st.session_state, 'manual_plant', company_name)
         plant = st.text_input('Product Name', key='manual_plant')
         st.subheader('Price Table')
         st.caption('Sr. No. and Description are required. The Amount column and extra columns are optional.')
@@ -232,6 +235,7 @@ def render(actor=None, bundle=None):
             st.session_state.manual_columns.append({'id': uuid4().hex, 'name': ''})
             columns_changed = True
         for column in list(st.session_state.manual_columns):
+            tidy_state(st.session_state, 'column_'+column['id'], company_name)
             column['name'] = st.text_input('Custom column name', key='column_'+column['id'])
             if st.button('Remove Column', key='remove_column_'+column['id']):
                 st.session_state.manual_columns.remove(column)
@@ -272,6 +276,7 @@ def render(actor=None, bundle=None):
         rows = st.session_state.manual_rows
         for i, row in enumerate(rows, 1):
             st.markdown(f'**Sr. No. {i}**')
+            tidy_state(st.session_state, 'description_'+row['id'], description)
             row['description'] = st.text_area('Description', key='description_'+row['id'])
             if amount_on:
                 # Streamlit forgets a hidden input's value: bring back what was typed before Amount was switched off
@@ -315,6 +320,7 @@ def render(actor=None, bundle=None):
             st.session_state.manual_custom_terms.append({'id': uuid4().hex})
             st.rerun()
         for term in st.session_state.manual_custom_terms:
+            tidy_state(st.session_state, 'term_name_'+term['id'], company_name)
             title = st.text_input('Term Name', key='term_name_'+term['id'])
             detail = st.text_area('Details', key='term_text_'+term['id'])
             if st.button('Delete Term', key='delete_term_'+term['id']):

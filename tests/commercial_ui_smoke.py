@@ -60,7 +60,7 @@ assert doc.tables[1].cell(1,2).text=='₹ 5,00,000/-\n(Rupees Five Lakh Only)'
 assert doc.tables[1].cell(1,3).text=='One Set'
 assert doc.tables[0].cell(0,1).text=='Date: 08/04/2026'
 assert not any(p.text=='Rakesh Savariya' for p in doc.paragraphs)
-assert any(p.text=='Site: Demo site' for p in doc.paragraphs)
+assert any(p.text=='Site: Demo Site' for p in doc.paragraphs)
 assert not any(p.text.startswith('Kind Attn') for p in doc.paragraphs)
 assert export_quotation_docx(actor,q.id)['document_id']==result['document_id']
 next(b for b in app.button if b.label=='✏️ Edit Quotation').click().run()

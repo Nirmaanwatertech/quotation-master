@@ -56,7 +56,7 @@ assert not app.exception, app.exception
 # Check that form loaded with prefilled data
 client_inp = next((w for w in app.text_input if w.label == 'Client Name'), None)
 assert client_inp is not None
-assert client_inp.value == 'ACME Chemicals Ltd.'
+assert client_inp.value == 'Acme Chemicals Ltd.'
 
 # Update fields
 next(w for w in app.text_input if w.label == 'Quotation Number').set_value('NWTS/26_27/005')
@@ -74,7 +74,7 @@ assert not app.exception, app.exception
 bundle = get_quotation_bundle(q.id, actor=actor)
 misc_snap = bundle['snapshot'].get('manual_miscellaneous', {})
 assert misc_snap.get('number') == 'NWTS/26_27/005'
-assert misc_snap.get('client') == 'ACME Chemicals Ltd.'
+assert misc_snap.get('client') == 'Acme Chemicals Ltd.'
 
 # Test DOCX Export
 from documents.docx_export import export_quotation_docx
@@ -92,7 +92,7 @@ assert pricing_intro_idx > 0
 preceding_text = doc_text[pricing_intro_idx - 10 : pricing_intro_idx]
 assert any('NWTS/26_27/005' in t for t in preceding_text)
 assert 'To,' in preceding_text
-assert 'ACME Chemicals Ltd.' in preceding_text
+assert 'Acme Chemicals Ltd.' in preceding_text
 
 # Assert pricing table amount
 price_table = doc.tables[1] if len(doc.tables) == 2 else doc.tables[2]

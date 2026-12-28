@@ -61,8 +61,8 @@ def render_customer_form(actor: User, current_customer: dict[str, Any]) -> dict[
             n_email = st.text_input("Email", value=cust_data.get("email", ""), key="new_c_email")
             n_phone = st.text_input("Phone", value=cust_data.get("phone", ""), key="new_c_phone")
         with c2:
-            n_city = st.text_input("City", value=cust_data.get("city", ""), key="new_c_city")
-            n_state = st.text_input("State", value=cust_data.get("state", "Maharashtra"), key="new_c_state")
+            n_city = company_name(st.text_input("City", value=cust_data.get("city", ""), key="new_c_city"))
+            n_state = company_name(st.text_input("State", value=cust_data.get("state", "Maharashtra"), key="new_c_state"))
             n_pincode = st.text_input("Pincode", value=cust_data.get("pincode", ""), key="new_c_pincode")
             n_gstin = st.text_input("GSTIN", value=cust_data.get("gstin", ""), key="new_c_gstin")
 
@@ -119,8 +119,8 @@ def render_customer_form(actor: User, current_customer: dict[str, Any]) -> dict[
             cust_data["email"] = st.text_input("Email", value=cust_data.get("email", ""))
             cust_data["phone"] = st.text_input("Phone", value=cust_data.get("phone", ""))
         with c2:
-            cust_data["city"] = st.text_input("City", value=cust_data.get("city", ""))
-            cust_data["state"] = st.text_input("State", value=cust_data.get("state", ""))
+            cust_data["city"] = company_name(st.text_input("City", value=cust_data.get("city", "")))
+            cust_data["state"] = company_name(st.text_input("State", value=cust_data.get("state", "")))
             cust_data["pincode"] = st.text_input("Pincode", value=cust_data.get("pincode", ""))
             cust_data["gstin"] = st.text_input("GSTIN", value=cust_data.get("gstin", ""))
 
