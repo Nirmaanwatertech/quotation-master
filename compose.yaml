@@ -1,0 +1,20 @@
+# Run on an always-on server behind an HTTPS proxy with WebSocket support.
+services:
+  quotation:
+    build: .
+    restart: unless-stopped
+    init: true
+    env_file: .env.production
+    ports:
+      - "127.0.0.1:8501:8501"
+    volumes:
+      - quotation-data:/private
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+
+volumes:
+  quotation-data:

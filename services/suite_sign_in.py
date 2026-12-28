@@ -20,22 +20,42 @@ from models.user import User
 from services.authentication import AuthError
 
 
-def authenticate_suite_ticket(ticket: str) -> User:
-    if not isinstance(ticket, str) or not ticket or len(ticket) > 4096:
-        raise AuthError("Invalid sign-in link. Open Quotation Master from Nirmaan again.")
+class SuiteTicketExpired(AuthError):
+    """The portal must issue a fresh credential after the app has woken up."""
+
+
+def suite_portal_url() -> str:
     # Never follow an issuer or verification URL supplied by the browser or the ticket.
     origin = str(get_secret("SUITE_PORTAL_URL", "https://nirmaan-software-eta.vercel.app")).rstrip("/")
     parsed = urlsplit(origin)
     local = parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1"}
     if (parsed.scheme != "https" and not local) or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path:
         raise AuthError("Nirmaan sign-in is not configured correctly. Contact your administrator.")
+    return origin
+
+
+def authenticate_suite_ticket(ticket: str) -> User:
+    if not isinstance(ticket, str) or not ticket or len(ticket) > 4096:
+        raise AuthError("Invalid sign-in link. Open Quotation Master from Nirmaan again.")
+    origin = suite_portal_url()
     try:
-        response = httpx.post(
-            f"{origin}/api/quotation/verify",
-            headers={"Authorization": f"Bearer {ticket}"},
-            timeout=15,
-            follow_redirects=False,
-        )
+        for attempt in range(3):
+            try:
+                response = httpx.post(
+                    f"{origin}/api/quotation/verify",
+                    headers={"Authorization": f"Bearer {ticket}"},
+                    timeout=8,
+                    follow_redirects=False,
+                )
+            except httpx.TransportError:
+                if attempt == 2:
+                    raise
+            else:
+                if response.status_code not in {502, 503, 504} or attempt == 2:
+                    break
+            time.sleep(attempt + 1)
+        if response.status_code == 401:
+            raise SuiteTicketExpired("Refreshing your Nirmaan sign-in after wake-up…")
         response.raise_for_status()
         identity = response.json()
     except (httpx.HTTPError, ValueError) as exc:
@@ -45,6 +65,8 @@ def authenticate_suite_ticket(ticket: str) -> User:
         raise AuthError("Invalid Nirmaan sign-in response.")
     email, ticket_id, expires_at = (identity.get(k) for k in ("email", "ticketId", "expiresAt"))
     now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if type(expires_at) is int and 0 < expires_at <= int(time.time()):
+        raise SuiteTicketExpired("Refreshing your Nirmaan sign-in after wake-up…")
     if (not isinstance(email, str) or "@" not in email or
             not isinstance(ticket_id, str) or not 1 <= len(ticket_id) <= 128 or
             type(expires_at) is not int or not 0 < expires_at - int(time.time()) <= 60):

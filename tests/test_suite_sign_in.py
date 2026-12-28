@@ -69,11 +69,60 @@ def test_invalid_verifier_responses_are_rejected(sign_in, change):
 
 
 def test_verifier_failure_does_not_sign_anyone_in(sign_in, monkeypatch):
+    monkeypatch.setattr(suite_sign_in.time, "sleep", lambda _: None)
     def fail(*args, **kwargs):
         raise httpx.ConnectError("offline")
     monkeypatch.setattr(suite_sign_in.httpx, "post", fail)
     with pytest.raises(AuthError, match="could not be verified"):
         suite_sign_in.authenticate_suite_ticket("signed-ticket")
+
+
+@pytest.mark.parametrize("failure", ["network", 502, 503, 504])
+def test_transient_verifier_failure_recovers_without_consuming_ticket(sign_in, monkeypatch, failure):
+    user_id, identity, _ = sign_in
+    calls = []
+    monkeypatch.setattr(suite_sign_in.time, "sleep", lambda _: None)
+
+    def verify(url, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            if failure == "network":
+                raise httpx.ConnectError("cold start")
+            return httpx.Response(failure, request=httpx.Request("POST", url))
+        return httpx.Response(200, json=identity, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(suite_sign_in.httpx, "post", verify)
+    assert suite_sign_in.authenticate_suite_ticket("signed-ticket").id == user_id
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("status,expected", [(401, suite_sign_in.SuiteTicketExpired), (403, AuthError)])
+def test_expired_ticket_can_refresh_but_denied_access_cannot(sign_in, monkeypatch, status, expected):
+    calls = []
+
+    def verify(url, **kwargs):
+        calls.append(url)
+        return httpx.Response(status, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(suite_sign_in.httpx, "post", verify)
+    with pytest.raises(expected) as error:
+        suite_sign_in.authenticate_suite_ticket("signed-ticket")
+    assert type(error.value) is expected
+    assert len(calls) == 1
+
+
+def test_transient_failure_attempts_are_bounded(sign_in, monkeypatch):
+    calls = []
+    monkeypatch.setattr(suite_sign_in.time, "sleep", lambda _: None)
+
+    def verify(url, **kwargs):
+        calls.append(url)
+        return httpx.Response(503, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(suite_sign_in.httpx, "post", verify)
+    with pytest.raises(AuthError):
+        suite_sign_in.authenticate_suite_ticket("signed-ticket")
+    assert len(calls) == 3
 
 
 def test_invalid_ticket_is_not_sent(sign_in):

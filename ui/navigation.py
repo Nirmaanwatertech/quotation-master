@@ -160,17 +160,44 @@ def logout() -> None:
     st.session_state["page"] = "login"
 
 
+def _refresh_suite_sign_in(already_retried: bool) -> None:
+    """Return through the portal cookie, never extend or reuse the expired ticket."""
+    import json
+    import streamlit.components.v1 as components
+    from services.suite_sign_in import suite_portal_url
+
+    launch = f"{suite_portal_url()}/api/quotation/launch"
+    if already_retried or st.session_state.get("_suite_recovery_started"):
+        st.error("Your Nirmaan sign-in could not be refreshed. Please sign in through Nirmaan.")
+        st.link_button("Continue with Nirmaan", launch)
+        return
+    st.session_state["_suite_recovery_started"] = True
+    st.info("Quotation Master is awake. Refreshing your Nirmaan sign-in…")
+    target = launch + "?retry=1"
+    # The iframe runs in the app's origin; top-level navigation lets the portal read its own cookie.
+    components.html(
+        f"<script>window.parent.location.replace({json.dumps(target)});</script>", height=0,
+    )
+    st.link_button("Continue with Nirmaan", target)
+
+
 def route() -> None:
     # Consume the URL credential once, and remove it before rendering app content.
     tickets = st.query_params.get_all("suite_ticket")
     if tickets:
+        retry = st.query_params.get("suite_retry") == "1"
         del st.query_params["suite_ticket"]
+        if "suite_retry" in st.query_params:
+            del st.query_params["suite_retry"]
         from services.authentication import AuthError
-        from services.suite_sign_in import authenticate_suite_ticket
+        from services.suite_sign_in import SuiteTicketExpired, authenticate_suite_ticket
         try:
             if len(tickets) != 1:
                 raise AuthError("Invalid sign-in link. Open Quotation Master from Nirmaan again.")
             suite_user = authenticate_suite_ticket(tickets[0])
+        except SuiteTicketExpired:
+            _refresh_suite_sign_in(retry)
+            st.stop()
         except AuthError as exc:
             st.error(str(exc))
             st.stop()
