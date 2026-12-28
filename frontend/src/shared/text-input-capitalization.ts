@@ -1,7 +1,9 @@
 // GENERATED from packages/shared by `npm run shared`. Do not edit here: edit packages/shared.
-/** First letter of ordinary text, leaving the rest (including acronyms) as entered. */
+import { initCapText } from './nirmaan-names';
+
+/** InitCap corrects Caps Lock and mixed case using the Suite's company/engineering terms. */
 export function capitalizeInput(value: string): string {
-  return value.replace(/^(\s*["'“‘(\[]*)(\p{Ll})/u, (_, prefix: string, letter: string) => prefix + letter.toUpperCase());
+  return initCapText(value);
 }
 
 type TextField = HTMLInputElement | HTMLTextAreaElement;
@@ -28,11 +30,14 @@ export function installTextCapitalization(doc: Document = document): () => void 
         el.getAttribute('role') === 'combobox' || el.inputMode === 'email' || el.inputMode === 'url') return false;
     const labelledBy = (el.getAttribute('aria-labelledby') || '').split(/\s+/)
       .map(id => doc.getElementById(id)?.textContent || '').join(' ');
-    const labels = Array.from(el.labels || [], label => label.textContent || '').join(' ');
+    const fieldLabels = Array.from(el.labels || [], label => label.textContent || '');
+    const labels = fieldLabels.join(' ');
+    if ([el.getAttribute('aria-label') || '', labelledBy, ...fieldLabels]
+      .some(label => /^(?:other\s+)?(?:units?|uom)\s*\*?$/i.test(label.trim()))) return false;
     const hints = [el.name, el.id, el.getAttribute('aria-label'), el.placeholder,
       el.autocomplete, labelledBy, labels].join(' ').replace(/([a-z])([A-Z])/g, '$1 $2');
     // Some older forms use type="text" for these case-sensitive or lookup values.
-    if (/\b(email|e-mail|password|username|identifier|url|website|link|search|filter|code|gst\w*|pan|ifsc|upi|token|secret|slug|domain)\b|employee\s*id|account\s*(number|no\b)|api\s*key|file\s*(path|name)/i.test(hints)) return false;
+    if (/\b(email|e-mail|password|username|identifier|url|website|link|search|filter|code|model|gst\w*|pan|ifsc|upi|token|secret|slug|domain)\b|employee\s*id|account\s*(number|no\b)|api\s*key|file\s*(path|name)/i.test(hints)) return false;
     return !/^\s*[^\s@]+@[^\s@]*\s*$/u.test(el.value) && !/^(\s*)(https?:\/\/|www\.)/i.test(el.value);
   }
 
@@ -47,8 +52,8 @@ export function installTextCapitalization(doc: Document = document): () => void 
     // Bypass React's value tracker so its onChange receives the normalized value.
     Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(el, next);
     if (start !== null && end !== null) {
-      const shift = next.length - previous.length;
-      el.setSelectionRange(start === 0 ? 0 : start + shift, end === 0 ? 0 : end + shift, direction || undefined);
+      el.setSelectionRange(capitalizeInput(previous.slice(0, start)).length,
+        capitalizeInput(previous.slice(0, end)).length, direction || undefined);
     }
     if (notify) el.dispatchEvent(new view!.Event('input', { bubbles: true }));
   }
@@ -59,7 +64,7 @@ export function installTextCapitalization(doc: Document = document): () => void 
   };
   const onFocus = (event: Event) => {
     const el = field(event.target);
-    if (el && shouldCapitalize(el)) el.autocapitalize = 'sentences';
+    if (el && shouldCapitalize(el)) el.autocapitalize = 'words';
   };
   const onBlur = (event: Event) => {
     const el = field(event.target);
