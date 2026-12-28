@@ -15,6 +15,7 @@ import Customers from "./pages/Customers";
 import Employees from "./pages/Employees";
 import Account from "./pages/Account";
 import "./styles.css";
+import NirmaanTextInputBehavior from './shared/NirmaanTextInputBehavior';
 
 const client = new QueryClient({
   defaultOptions: { queries: { retry: (count, error) => count < 1 && !(error as { status?: number }).status, refetchOnWindowFocus: false } },
@@ -55,6 +56,7 @@ function Gate() {
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
+    <NirmaanTextInputBehavior />
     <QueryClientProvider client={client}>
       <BrowserRouter>
         <AuthProvider>

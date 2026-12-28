@@ -1,4 +1,6 @@
 import streamlit as st
+from functools import lru_cache
+from pathlib import Path
 from config.settings import company
 
 _CSS = """
@@ -146,6 +148,11 @@ _CSS = """
 """
 
 
+@lru_cache(maxsize=1)
+def _text_input_script() -> str:
+    return (Path(__file__).parent / "static" / "text-input-capitalization.js").read_text(encoding="utf-8")
+
+
 def apply() -> None:
     st.set_page_config(
         page_title="Nirmaan Quotation Master",
@@ -154,3 +161,5 @@ def apply() -> None:
         initial_sidebar_state="expanded",
     )
     st.markdown(_CSS, unsafe_allow_html=True)
+    import streamlit.components.v1 as components
+    components.html(f"<script>{_text_input_script()}</script>", height=0)
