@@ -1,5 +1,5 @@
 // GENERATED from packages/shared by `npm run shared`. Do not edit here: edit packages/shared.
-/** First letter of ordinary text, leaving the rest (including acronyms) as entered. */
+/** First letter of a name, leaving the rest (including acronyms) as entered. */
 export function capitalizeInput(value: string): string {
   return value.replace(/^(\s*["'“‘(\[]*)(\p{Ll})/u, (_, prefix: string, letter: string) => prefix + letter.toUpperCase());
 }
@@ -30,15 +30,18 @@ export function installTextCapitalization(doc: Document = document): () => void 
       .map(id => doc.getElementById(id)?.textContent || '').join(' ');
     const labels = Array.from(el.labels || [], label => label.textContent || '').join(' ');
     const hints = [el.name, el.id, el.getAttribute('aria-label'), el.placeholder,
-      el.autocomplete, labelledBy, labels].join(' ').replace(/([a-z])([A-Z])/g, '$1 $2');
+      el.autocomplete, labelledBy, labels].join(' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]/g, ' ');
     // Some older forms use type="text" for these case-sensitive or lookup values.
-    if (/\b(email|e-mail|password|username|identifier|url|website|link|search|filter|code|gst\w*|pan|ifsc|upi|token|secret|slug|domain)\b|employee\s*id|account\s*(number|no\b)|api\s*key|file\s*(path|name)/i.test(hints)) return false;
-    return !/^\s*[^\s@]+@[^\s@]*\s*$/u.test(el.value) && !/^(\s*)(https?:\/\/|www\.)/i.test(el.value);
+    if (/\b(email|e\s*mail|password|user\s*name|identifier|url|website|link|search|filter|code|gst\w*|pan|ifsc|upi|token|secret|slug|domain)\b|employee\s*id|account\s*(number|no\b)|api\s*key|file\s*(path|name)|\b(phone|mobile|address|city|state|designation|notes|remarks|description)\b/i.test(hints)) return false;
+    // Only named entities and people: ordinary text fields keep the case entered.
+    if (!/\bname\b|\bcontact\s*person\b|\bsite\s*representative\b/i.test(hints)) return false;
+    return true;
   }
 
   function normalize(el: TextField, notify: boolean): void {
     if (composing.has(el) || !shouldCapitalize(el)) return;
     const previous = el.value;
+    if (/^\s*[^\s@]+@[^\s@]*\s*$/u.test(previous) || /^\s*(https?:\/\/|www\.)/i.test(previous)) return;
     const next = capitalizeInput(previous);
     if (next === previous) return;
     const start = el.selectionStart, end = el.selectionEnd, direction = el.selectionDirection;
@@ -59,7 +62,7 @@ export function installTextCapitalization(doc: Document = document): () => void 
   };
   const onFocus = (event: Event) => {
     const el = field(event.target);
-    if (el && shouldCapitalize(el)) el.autocapitalize = 'sentences';
+    if (el) el.autocapitalize = shouldCapitalize(el) ? 'sentences' : 'none';
   };
   const onBlur = (event: Event) => {
     const el = field(event.target);
