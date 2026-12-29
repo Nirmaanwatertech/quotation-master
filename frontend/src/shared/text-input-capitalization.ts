@@ -9,6 +9,27 @@ export function capitalizeInput(value: string): string {
 type TextField = HTMLInputElement | HTMLTextAreaElement;
 type InstalledDocument = Document & { __nirmaanTextCapitalization?: () => void };
 
+/** Identify name inputs consistently for typing, blur formatting and keyboard hints. */
+export function isNameInputField(el: TextField): boolean {
+  if (el.disabled || el.readOnly || el.closest('[data-keep-case]') ||
+      ['none', 'off'].includes(el.getAttribute('autocapitalize') || '') ||
+      el.getAttribute('role') === 'combobox' || el.inputMode === 'email' || el.inputMode === 'url') return false;
+  if (el.dataset.name === 'person' || el.dataset.name === 'company') return true;
+  const doc = el.ownerDocument;
+  const labelledBy = (el.getAttribute('aria-labelledby') || '').split(/\s+/)
+    .map(id => doc.getElementById(id)?.textContent || '').join(' ');
+  const labels = Array.from(el.labels || [], label => label.textContent || '').join(' ');
+  // Older forms have a sibling label without a for/id association.
+  const container = el.closest('div');
+  const siblingLabel = !labels && container?.querySelectorAll('input, textarea, select').length === 1
+    ? container.querySelector('label')?.textContent || '' : '';
+  const hints = [el.name, el.id, el.getAttribute('aria-label'), el.placeholder,
+    el.autocomplete, labelledBy, labels, siblingLabel].join(' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]/g, ' ');
+  if (/\b(email|e\s*mail|password|user\s*name|identifier|url|website|link|search|filter|code|model|gst\w*|pan|ifsc|upi|token|secret|slug|domain|phone|mobile|address|city|state|designation|notes|remarks|description)\b|employee\s*id|account\s*(number|no\b)|api\s*key|file\s*(path|name)/i.test(hints)) return false;
+  return /\bname\b|\bcontact\s*person\b|\bsite\s*representative\b/i.test(hints);
+}
+
 /** Install once per document, including dynamically mounted dialogs and embedded apps. */
 export function installTextCapitalization(doc: Document = document): () => void {
   const installed = doc as InstalledDocument;
@@ -24,26 +45,10 @@ export function installTextCapitalization(doc: Document = document): () => void 
     return null;
   }
 
-  function shouldCapitalize(el: TextField): boolean {
-    if (el.disabled || el.readOnly || el.closest('[data-keep-case]') ||
-        ['none', 'off'].includes(el.getAttribute('autocapitalize') || '') ||
-        el.getAttribute('role') === 'combobox' || el.inputMode === 'email' || el.inputMode === 'url') return false;
-    const labelledBy = (el.getAttribute('aria-labelledby') || '').split(/\s+/)
-      .map(id => doc.getElementById(id)?.textContent || '').join(' ');
-    const fieldLabels = Array.from(el.labels || [], label => label.textContent || '');
-    const labels = fieldLabels.join(' ');
-    if ([el.getAttribute('aria-label') || '', labelledBy, ...fieldLabels]
-      .some(label => /^(?:other\s+)?(?:units?|uom)\s*\*?$/i.test(label.trim()))) return false;
-    const hints = [el.name, el.id, el.getAttribute('aria-label'), el.placeholder,
-      el.autocomplete, labelledBy, labels].join(' ').replace(/([a-z])([A-Z])/g, '$1 $2');
-    // Some older forms use type="text" for these case-sensitive or lookup values.
-    if (/\b(email|e-mail|password|username|identifier|url|website|link|search|filter|code|model|gst\w*|pan|ifsc|upi|token|secret|slug|domain)\b|employee\s*id|account\s*(number|no\b)|api\s*key|file\s*(path|name)/i.test(hints)) return false;
-    return !/^\s*[^\s@]+@[^\s@]*\s*$/u.test(el.value) && !/^(\s*)(https?:\/\/|www\.)/i.test(el.value);
-  }
-
   function normalize(el: TextField, notify: boolean): void {
-    if (composing.has(el) || !shouldCapitalize(el)) return;
+    if (composing.has(el) || !isNameInputField(el)) return;
     const previous = el.value;
+    if (/^\s*[^\s@]+@[^\s@]*\s*$/u.test(previous) || /^\s*(https?:\/\/|www\.)/i.test(previous)) return;
     const next = capitalizeInput(previous);
     if (next === previous) return;
     const start = el.selectionStart, end = el.selectionEnd, direction = el.selectionDirection;
@@ -64,7 +69,7 @@ export function installTextCapitalization(doc: Document = document): () => void 
   };
   const onFocus = (event: Event) => {
     const el = field(event.target);
-    if (el && shouldCapitalize(el)) el.autocapitalize = 'words';
+    if (el) el.autocapitalize = isNameInputField(el) ? 'words' : 'none';
   };
   const onBlur = (event: Event) => {
     const el = field(event.target);
